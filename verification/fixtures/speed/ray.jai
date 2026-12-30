@@ -86,6 +86,7 @@ GL_QUERY_RESULT :: 0x8866;
 queries: [SAMPLES + 1] u32;
 finish: () #c_call;
 flush: () #c_call;
+memory_barrier: (bits: u32) #c_call;
 
 begin_gpu_frame :: (index: int) {
     finish();
@@ -93,6 +94,8 @@ begin_gpu_frame :: (index: int) {
     for 1..2500 DrawRectangle(0, 0, WIDTH, HEIGHT, .{1, 2, 3, 100});
     rlDrawRenderBatchActive();
     end_query(GL_TIME_ELAPSED);
+    GL_ALL_BARRIER_BITS :: 0xffffffff;
+    memory_barrier(GL_ALL_BARRIER_BITS);
     flush();
     begin_query(GL_TIME_ELAPSED, queries[index]);
 }
@@ -116,7 +119,8 @@ delete_queries: (n: s32, ids: *u32) #c_call;
 start_queries :: () {
     finish = xx rlGetProcAddress("glFinish");
     flush = xx rlGetProcAddress("glFlush");
-    require(finish && flush, "OpenGL queue control");
+    memory_barrier = xx rlGetProcAddress("glMemoryBarrier");
+    require(finish && flush && memory_barrier, "OpenGL queue control requires glMemoryBarrier");
     generate = xx rlGetProcAddress("glGenQueries");
     begin_query = xx rlGetProcAddress("glBeginQuery");
     end_query = xx rlGetProcAddress("glEndQuery");

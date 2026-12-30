@@ -16,48 +16,53 @@ def rows(folder, name):
     lines = path.read_text(errors="replace").splitlines()
     require("PASS" in lines and not any("FAIL" in line for line in lines), path)
     for line in lines:
-        if line.startswith(("startup,", "frequency,", "frame,", "game,", "gpu,", "mix,", "load,", "music,")):
+        if line.startswith(("startup,", "clocks,", "frequency,", "frame,", "game,", "gpu,", "mix,", "load,", "music,")):
             yield line.split(",")
 
 
-def graphics(folder, name, scenes):
-    raw = iter(rows(folder, name))
+def startup(folder):
+    row, = rows(folder, "startup")
+    label, first, frequency, memory = row
+    start_ns = int((folder / "startup.start").read_text())
+    launch_ms = (int(first) * 1_000_000_000 // int(frequency) - start_ns) / 1_000_000
+    require(label == "startup" and launch_ms > 0 and int(memory) > 0, folder)
+    return {("program", "first ms"): [launch_ms], ("program", "working MiB"): [int(memory) / 2**20]}
+
+
+def frames(folder, name, key):
+    raw = iter(rows(folder / name, key))
+    label, frequency, rate = next(raw)
+    frequency, rate = int(frequency), int(rate)
+    require(label == "clocks" and frequency > 0 and (rate > 0 or name == "plain"), (folder, key))
+    prefix = "game " if name == "game" else ""
+    expected = "game" if name == "game" else "frame"
     samples = defaultdict(list)
-    if name != "gpu":
-        label, first, frequency, memory = next(raw)
-        frequency = int(frequency)
-        start_ns = int((folder / f"{name}.start").read_text())
-        launch_ms = (int(first) * 1_000_000_000 // frequency - start_ns) / 1_000_000
-        require(label == "startup" and launch_ms > 0 and int(memory) > 0, folder)
-        if name == "speed":
-            samples["program", "first ms"] = [launch_ms]
-            samples["program", "working MiB"] = [int(memory) / 2**20]
-    observed = set()
-    expected = {"game": "game", "gpu": "gpu"}.get(name, "frame")
-    for tag, scene, count, i, *values in raw:
+    for index, (tag, scene, count, i, cpu, interval, cycles) in enumerate(raw):
+        require(tag == expected and key == f"{scene}-{count}" and index == int(i), (folder, key, tag, i))
+        cpu, interval, cycles = int(cpu), int(interval), int(cycles)
+        require(interval > 0, (folder, key, i))
+        samples[key, prefix + "frame ms"].append(interval * 1000 / frequency)
+        if name != "plain":
+            require(0 < cpu <= interval and cycles > 0, (folder, key, i, cpu, interval, cycles))
+            samples[key, prefix + "main thread ms"].append(cpu * 1000 / frequency)
+            samples[key, prefix + "process CPU ms"].append(cycles * 1000 / rate)
+    require(len(samples[key, prefix + "frame ms"]) == 120, (folder, name, key))
+    return samples
+
+
+def gpu(folder, scenes):
+    samples = defaultdict(list)
+    for tag, scene, count, i, ns in rows(folder, "gpu"):
         key = f"{scene}-{count}"
-        observed.add(key)
-        require(tag == expected, (folder, key, name, tag))
-        if name == "gpu":
-            ns, = map(int, values)
-            times = samples[key, "gpu ms"]
-            require(len(times) == int(i) and ns >= 0, (folder, key, i, ns))
-            times.append(ns / 1_000_000)
-        else:
-            cpu, interval = map(int, values)
-            prefix = "game " if name == "game" else ""
-            times = samples[key, prefix + "frame ms"]
-            require(len(times) == int(i) and interval > 0, (folder, key, i))
-            times.append(interval * 1000 / frequency)
-            if name != "plain":
-                require(0 < cpu <= interval, (folder, key, i, cpu, interval))
-                samples[key, prefix + "cpu ms"].append(cpu * 1000 / frequency)
+        values = samples[key, "gpu ms"]
+        require(tag == "gpu" and len(values) == int(i) and int(ns) >= 0, (folder, key, i, ns))
+        values.append(int(ns) / 1_000_000)
+    observed = {key for key, metric in samples}
     require(observed == scenes, (folder, observed ^ scenes))
     for key, values in samples.items():
-        if key[0] != "program":
-            require(len(values) == 120 and median(values) > 0, (folder, key, len(values), median(values)))
-            if 0 in values:
-                print(f"{folder} {key} has {values.count(0)} zero readings, kept in the distribution")
+        require(len(values) == 120 and median(values) > 0, (folder, key, len(values), median(values)))
+        if 0 in values:
+            print(f"{folder} {key} has {values.count(0)} zero readings, kept in the distribution")
     return samples
 
 
@@ -85,9 +90,11 @@ def summarize(out, runs):
     for run in range(1, runs + 1):
         for backend in BACKENDS:
             folder = out / str(run) / backend
-            samples = graphics(folder, "speed", scenes)
-            samples.update(graphics(folder, "game", scenes))
-            samples.update(graphics(folder, "gpu", scenes))
+            samples = startup(folder)
+            for scene in sorted(scenes):
+                for name in ("speed", "game"):
+                    samples.update(frames(folder, name, scene))
+            samples.update(gpu(folder, scenes))
             samples.update(offline(folder, backend))
             samples["program", "package MiB"] = [int((folder / "bytes.txt").read_text()) / 2**20]
             for (key, metric), values in samples.items():

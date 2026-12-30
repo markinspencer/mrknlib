@@ -28,12 +28,15 @@ On a shared desktop, append `--locks $lockDirectory` to each run command.
 Use the existing directory shared by the workers. Each program waits for `desktop.lock`.
 Measurements also need `timing.lock`. The runner releases the locks after each program.
 After an interruption, repeat the same command with `--resume` and the same build, inputs and environment.
-The runner rechecks the pictures and skips programs with both a log and a completed start file.
+The runner checks `run.sha256` before reusing evidence. The fingerprint covers the programs,
+runtime files, assets, paths and options. The runner then compares the pictures again and skips
+each completed program with both a log and a start file.
 Use fresh directories if the build or test conditions change.
 
 [The build](../fixtures/speed/build.py) compiles the [same scenes](../fixtures/speed/scenes.jai)
 with `jaic -o` for Vulkan, Direct3D 12 and raylib. It links the Jai bindings to a fresh
 MSVC `/O2 /MD /DNDEBUG` build of raylib for desktop OpenGL 3.3.
+The GPU pass also requires a driver that exposes `glMemoryBarrier`.
 The reference uses the default configuration. **JPEG and FLAC are disabled by default.**
 Only the JPEG load and FLAC music rows use a separate build with those two formats enabled.
 
@@ -67,31 +70,39 @@ python -B -c "import sys,pathlib; sys.path.insert(0,'$fixture'); import pictures
 
 Open `trial.csv` after the runner prints `All pictures match` and finishes one round.
 The trial checks the instruments and scene sizes. It cannot establish a winner.
-The optional `plain.txt` records frame intervals without the renderer probes.
-Compare those intervals with `speed.txt` to check the cost of measurement.
+The runner starts a fresh process for each scene in the ordinary, game and optional plain passes.
+Each process presents empty frames for one second before loading the scene assets. This keeps
+the previous scene's driver threads out of the measurement. The driver can still choose different
+threading modes on separate launches of the same scene. The startup check runs once per
+backend per round in its own process. It measures time from launch to the first returned presentation
+and samples memory after one second of empty frames. The `startup.txt` row gives the first
+presentation counter, counter frequency and working set in bytes.
 
 Each pass warms up for 30 frames per scene and records the next 120.
-The three timed passes use the same scenes. Compare distributions across passes, since matching indices
-refer to different frames.
+Compare distributions across passes, since matching indices refer to different frames.
 
 - The ordinary pass runs the drawing code without game logic or GPU probes.
-  Each `frame` row in `speed.txt` gives the scene, count, index, CPU ticks and frame interval in ticks.
-  CPU time measures elapsed time on the calling thread through submission. It excludes work on
-  other threads, explicit fence waits and swapchain acquisition waits. It stops before presentation.
-  OpenGL flushes raylib's batch before the swap. Driver stalls
-  inside submission still count. Frame time measures consecutive starts, including presentation and
-  events. The last sample ends after the last presentation.
-- The `game cpu ms` and `game frame ms` rows include 1 ms of busy work before drawing each frame.
-  The `game` rows in `game.txt` have the same fields as `frame`. This extra work can move OpenGL driver
-  work to another thread on NVIDIA and reverse the frame-time comparison for `textures-8000`.
+  Each `frame` row under `speed/` gives the scene, count, index, main thread ticks, frame interval
+  in ticks and process cycles. The `clocks` row gives ticks per second and estimated cycles per second.
+  Compare frame intervals with the optional `plain/` files to check the cost of measurement.
+- `main thread ms` measures elapsed time on the calling thread through submission.
+  It excludes explicit fence waits and swapchain acquisition waits and stops before presentation.
+  OpenGL flushes raylib's batch before the swap. Driver stalls inside submission still count.
+  Frame time measures consecutive starts, including presentation and events.
+- `process CPU ms` estimates CPU time across all threads over the whole frame, including presentation
+  and event handling. It can exceed frame time when threads run concurrently. The program reads
+  `QueryProcessCycleTime` at frame boundaries. After measurement it estimates the cycle rate
+  from the highest `QueryThreadCycleTime` rate across five 2 ms busy intervals.
+  This assumes a stable cycle counter rate. Check the raw rates on a new machine.
+- The `game` rows under `game/` include 1 ms of busy work before drawing each frame.
+  On the test PC, NVIDIA's OpenGL driver used a second thread even without that work.
+  Overlapping the game work with the driver made raylib faster than both mrknlib renderers
+  in the `textures-8000` frame-time trial.
 - Each `gpu` row in `gpu.txt` gives the scene, count, index and nanoseconds from the GPU clock.
   A separate executable queues work ahead of the timed commands so OpenGL can receive a complete
   frame before it starts executing it. This pass never contributes to CPU or frame times.
   Keep and report isolated zero readings on every backend. A zero median fails.
 
-The `startup` row gives the first presentation counter, counter frequency and working set in bytes.
-Startup measures process launch through the first returned presentation of the background.
-The runner reports the working set one second later while presenting empty frames.
 Package size includes the uninstrumented graphics executable, its imported local DLLs,
 runtime shader tools, compiled shaders, their `defaults.sha256` manifest and the two IQM files.
 It excludes build tools, system libraries and the offline program.
@@ -99,7 +110,9 @@ It excludes build tools, system libraries and the offline program.
 ## Check the GPU measurement
 
 OpenGL drains the previous frame with `glFinish`, draws 2,500 translucent full-screen rectangles,
-then ends and flushes that batch before starting a separate `GL_TIME_ELAPSED` query for the scene.
+then ends the rectangle query and calls `glMemoryBarrier` with all barrier bits before flushing.
+The barrier keeps the first scene draws from overlapping those rectangles. A new
+`GL_TIME_ELAPSED` query measures just the scene.
 After flushing the scene the program checks the rectangle query. If its result is already available,
 the queue may have emptied too soon and the run fails. Results for the scene are read after all its frames.
 
@@ -117,6 +130,11 @@ Compare the GPU medians with the original run.
    rise while the measured scenes stay about the same.
 3. Change the large instance count from 64,000 to 32,000 in the scene list. The same mesh now
    draws half the triangles and should take about half the GPU time.
+4. Run the individual draw scene at 50, 100, 200 and 400 cubes. Its medians should increase
+   with the draw count. Compare the small scenes with the empty frame to catch a missing barrier.
+5. Compare the ordinary and game results in another trial with the scene loop in the runner
+   reversed. Look for a change in main thread time without a matching change in process CPU time,
+   especially for `textures-8000`.
 
 ## Check audio and loading
 

@@ -1,4 +1,6 @@
 import argparse
+from hashlib import sha256
+import json
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -7,7 +9,7 @@ import time
 
 from build import BACKENDS, ROOT
 from pictures import compare
-from report import graphics, summarize
+from report import frames, gpu, startup, summarize
 
 
 @contextmanager
@@ -38,17 +40,21 @@ def claim(directory, timed):
         time.sleep(0.05)
 
 
-def launch(out, backend, name, folder, locks, debug=False, resume=False):
+def launch(out, backend, name, folder, locks, debug=False, resume=False, scene=None):
+    if scene:
+        folder = folder / name
     folder.mkdir(parents=True, exist_ok=True)
-    start_file = folder / f"{name}.start"
-    log = folder / f"{name}.txt"
+    start_file = folder / f"{scene or name}.start"
+    log = folder / f"{scene or name}.txt"
     if resume and start_file.exists() and log.exists() and start_file.read_text().isdigit():
         return
     start_file.unlink(missing_ok=True)
-    exe = "speed" if name == "game" else name
+    exe = {"game": "speed", "startup": "plain"}.get(name, name)
     args = [out / backend / f"{exe}.exe"]
-    if name == "game":
-        args.append("game")
+    if scene:
+        args += [name, scene]
+    if name == "startup":
+        args.append("startup")
     env = os.environ.copy()
     for key in ("MRKN_D3D12_DEBUG", "VK_INSTANCE_LAYERS", "VK_LOADER_DEBUG", "VK_LAYER_VALIDATE_SYNC"):
         env.pop(key, None)
@@ -82,7 +88,30 @@ def package_bytes(package):
     return sum(file.stat().st_size for file in files)
 
 
+def signature(out, locks, debug, runs, plain):
+    files = [path for path in (out / "inputs").rglob("*") if path.is_file()]
+    for backend in BACKENDS:
+        files.extend(path for path in (out / backend).rglob("*")
+                     if path.suffix in (".exe", ".dll", ".spv", ".dxil", ".sha256") or path.name == "imports.txt")
+    assets = ["fonts/noto-sans/NotoSans-Regular.ttf", "models/guy/guy.iqm", "models/guy/guyanim.iqm"]
+    files.extend(ROOT / "assets" / asset for asset in assets)
+    options = [debug, runs, plain, str(locks.resolve()) if locks else None]
+    digest = sha256(json.dumps(options).encode())
+    for path in sorted(files):
+        digest.update(str(path.resolve()).encode() + b"\0")
+        digest.update(sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
 def run(out, evidence, locks, debug, runs, plain, resume):
+    stamp = evidence / "run.sha256"
+    current = signature(out, locks, debug, runs, plain)
+    if resume:
+        if not stamp.is_file() or stamp.read_text() != current:
+            raise ValueError("Build, assets or options changed. Start with fresh evidence.")
+    else:
+        evidence.mkdir(parents=True)
+        stamp.write_text(current)
     images = evidence / "images"
     images.mkdir(parents=True, exist_ok=resume)
     for backend in BACKENDS:
@@ -95,16 +124,18 @@ def run(out, evidence, locks, debug, runs, plain, resume):
     for run in range(1, runs + 1):
         for backend in BACKENDS:
             folder = evidence / str(run) / backend
-            for name in ("speed", "game", "gpu"):
-                launch(out, backend, name, folder, locks, resume=resume)
-                graphics(folder, name, scenes)
+            launch(out, backend, "startup", folder, locks, resume=resume)
+            startup(folder)
+            for name in ("speed", "game", "plain") if plain else ("speed", "game"):
+                for scene in sorted(scenes):
+                    launch(out, backend, name, folder, locks, resume=resume, scene=scene)
+                    frames(folder, name, scene)
+            launch(out, backend, "gpu", folder, locks, resume=resume)
+            gpu(folder, scenes)
             (folder / "bytes.txt").write_text(str(package_bytes(out / backend)))
             launch(out, backend, "offline", folder, locks, resume=resume)
             if backend == "raylib":
                 launch(out, backend, "extra", folder, locks, resume=resume)
-            if plain:
-                launch(out, backend, "plain", folder, locks, resume=resume)
-                graphics(folder, "plain", scenes)
     summarize(evidence, runs)
 
 
