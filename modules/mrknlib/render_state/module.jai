@@ -215,6 +215,10 @@ Placed_Rectangle :: struct {
     rotation: float32;
 }
 
+untransformed :: inline (placed: Placed_Rectangle) -> bool {
+    return !frame.camera.active && !placed.rotation && !placed.origin.x && !placed.origin.y;
+}
+
 outside_frame :: (corners: [4] Vector2) -> bool {
     if frame.modes return false;
     minimum := corners[0];
@@ -338,6 +342,9 @@ texel_bounds :: (texture_id: u64, source: Source_Region) -> [4] float32, outside
     width, height, ready := texture_size(texture_id);
     if width == 0 return .[0, 0, 0, 0], false, not_a_flat_texture(texture_id, "Load a texture before drawing it. This one is empty or already unloaded.");
     if !ready return .[0, 0, 0, 0], false, "This render texture has no contents. Draw into it after begin_texture_mode() first.";
+    if !source.left && !source.top && source.right == width && source.bottom == height {
+        return .[0, 0, source.right - 1, source.bottom - 1], false, "";
+    }
     left, top := min(source.left, source.right), min(source.top, source.bottom);
     right, bottom := max(source.left, source.right), max(source.top, source.bottom);
     if left < 0 || top < 0 || right > width || bottom > height {
@@ -403,6 +410,12 @@ append_shader_shape :: no_inline (corners: [4] Vector2, vertices: [4] backend.Ve
 
 append_texture :: (texture: Texture2D, source: Source_Region, placed: Placed_Rectangle, tint: Color) -> bool, string {
     if !finite_placement(placed) return false, "The position, size, origin and rotation of a texture must be finite.";
+    if untransformed(placed) {
+        left, top := placed.x, placed.y;
+        right, bottom := left + placed.width, top + placed.height;
+        corners := Vector2.[.{left, top}, .{right, top}, .{right, bottom}, .{left, bottom}];
+        return append_texture(texture, source, corners, tint);
+    }
     return append_texture(texture, source, place_corners(placed), tint);
 }
 

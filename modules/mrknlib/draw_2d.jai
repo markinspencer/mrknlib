@@ -173,9 +173,17 @@ place_rectangle :: (placed: Placed_Rectangle, color: Color) {
     grows := placed.width > 0 && placed.height > 0;
     shrinks := placed.width < 0 && placed.height < 0;
     if !grows && !shrinks return;
-    corners := place_corners(placed);
     vertex := backend.Vertex.{color = color_bytes(color)};
-    if shapes_are_textured() append_shape(.[corners[0], corners[3], corners[2], corners[1]], .[vertex, vertex, vertex, vertex]);
+    textured := shapes_are_textured();
+    if grows && !textured && !stereo_is_active() && untransformed(placed) &&
+       finite_point(.{placed.x, placed.y}) && finite_point(.{placed.width, placed.height}) {
+        left, top := max(placed.x, 0.0), max(placed.y, 0.0);
+        right, bottom := min(placed.x + placed.width, frame.width), min(placed.y + placed.height, frame.height);
+        if right > left && bottom > top append_box(left, top, right, bottom, vertex);
+        return;
+    }
+    corners := place_corners(placed);
+    if textured append_shape(.[corners[0], corners[3], corners[2], corners[1]], .[vertex, vertex, vertex, vertex]);
     else append_rectangle(corners, vertex);
 }
 
