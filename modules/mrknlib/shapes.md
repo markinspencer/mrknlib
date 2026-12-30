@@ -124,6 +124,8 @@ A shape without a size draws nothing and is not an error. The same holds for `dr
 
 - Triangles, fans, strips and triangle outlines appear in both point orders.
   raylib shows only counterclockwise ones.
+- A vertical `draw_line` at a whole `x` covers the column of pixels that starts there. raylib
+  covers the column to the left of it on the PC with an NVIDIA card that ran the checks.
 - With 0 segments the number follows the size on the screen. A small circle stays
   round when a camera enlarges it. raylib shows its corners.
 - `draw_rectangle_lines` with `thick` draws nothing if the width or the height is
