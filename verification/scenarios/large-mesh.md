@@ -27,7 +27,7 @@ if ($LASTEXITCODE) { throw 'Archive failed' }
 tar.exe -xf "$run/source.tar" -C $stage
 if ($LASTEXITCODE) { throw 'Extraction failed' }
 Set-Location -LiteralPath $stage
-Copy-Item -Path verification/fixtures/large_mesh*.jai,verification/fixtures/renderer_check.jai -Destination $caller
+Copy-Item -Path verification/fixtures/*.jai -Destination $caller
 Copy-Item -LiteralPath verification/fixtures/capture -Destination $caller -Recurse
 foreach ($backend in 'vulkan','d3d12') {
     powershell.exe -NoProfile -File tools/build-shaders.ps1 -Backend $backend -OutputDirectory $caller
