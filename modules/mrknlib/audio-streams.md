@@ -300,17 +300,22 @@ also helps.
 
 ## How many sounds can play
 
-A sound with the rate of the output, usually 48000 Hz, and pitch 1 costs next to nothing. Any other
-rate or pitch goes through a filter, which is a lot more work. A processor core that does nothing
-else can mix about this many stereo sounds at once. The output had 44100 Hz here and asked for 512
-frames at a time:
+At 44,100 Hz the mixer has 11.61 ms to deliver 512 frames. These are the
+[measured times](../../verification/scenarios/audio-streams.md#speed) in milliseconds for a block
+of stereo sounds on one processor core. Leave room for other work and for slower blocks.
 
-| | Built with `-o` | Without `-o` | raylib |
-| --- | ---: | ---: | ---: |
-| Rate of the output, pitch 1 | 11,000 | 2,300 | 2,900 |
-| Another rate, pitch 1 | 420 | 85 | 2,900 |
-| Pitch 1.5 | 380 | 75 | 1,270 |
+| Sounds | File rate | Pitch | With `-o` | Without `-o` | raylib 6.2 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 | 44,100 Hz | 1 | 0.035 | 0.32 | 0.24 |
+| 64 | 22,050 Hz | 1 | 0.37 | 7.56 | 0.24 |
+| 64 | 40,000 Hz | 1 | 0.80 | 7.72 | 0.24 |
+| 64 | 48,000 Hz | 1 | 1.07 | 8.72 | 0.24 |
+| 64 | 44,100 Hz | 1.5 | 0.80 | 10.20 | 0.58 |
+| 400 | 44,100 Hz | 1.5 | 5.15 | 63.95 | 3.66 |
 
+At pitch 1, a sound that matches the output rate needs no filter. At half the rate, every other
+frame already has the right sample. With `-o` the mixer can copy it and use the same weights
+on both sides of the frame in between. Other rates often need more work.
 raylib changes the rate of a file once, while it loads.
 
 If your program without `-o` plays dozens of sounds, save them with 48000 Hz or

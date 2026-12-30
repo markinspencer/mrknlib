@@ -80,7 +80,7 @@ those above the limit come back as false tones.
 | 48,000 frames from 48,000 to 44,100 Hz in pieces of any size | 44,100 frames |
 | 441 frames from 44,100 to 48,000 Hz in pieces of any size | 480 frames. One frame more gives 482. |
 | One minute between 44,100 and 48,000 Hz, both ways | One minute of frames, and the tone has not moved at the end |
-| Five channels | Each channel as if it were alone |
+| Two and five channels, including 44,100 to 48,000 Hz and back, half rate and pitch 1.5 | Each channel as if it were alone, within 0.00001 |
 | Tones up to 0.9 of the limit between 8000 and 96000 Hz | The same tone. No sample is off by more than a 500th of its height. |
 | Tones from 1.1 times the limit | Silence within the same tolerance |
 | Tones with 8.01, 16, 32, 100 and 1000 input frames for each output frame | The same tone up to a 140th of the input rate below the limit, silence from a 140th above it, and a constant level at any ratio. The same tolerance. |

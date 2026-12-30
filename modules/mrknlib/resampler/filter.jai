@@ -36,6 +36,22 @@ count_weights :: (width: float64, most_reach: s64) -> s64 {
 filter_frame :: (frames: Frames, frame: s64, fraction: float64, filter: Filter, target: *float32) {
     place := fraction * filter.places;
     row := min(cast(s64) place, filter.places - 1);
+    #if VECTORIZE {
+        if frames.channels == 2 && frame + 1 >= filter.reach && frames.count - frame - 1 >= filter.reach {
+            center := frames.samples + frame * 2;
+            if fraction == 0 && filter.rows == ROWS_OF_WIDTH_ONE.data {
+                target[0] = center[0];
+                target[1] = center[1];
+                return;
+            }
+            part := cast(float32) (place - row);
+            if filter.reach % LANES == 0 && part == 0 stereo_frame(center, filter, row, 0, target, .ON_ROW);
+            else if filter.reach % LANES == 0 && fraction == 0.5 stereo_frame(center, filter, row, part, target, .MIDPOINT);
+            else stereo_frame(center, filter, row, part, target, .BETWEEN_ROWS);
+            return;
+        }
+    }
+
     before := Side.{
         nearest = frames.samples + frame * frames.channels,
         stride = -frames.channels,
@@ -79,6 +95,10 @@ PLACES :: 256;
 
 #import "Basic";
 #import "Math";
+Compiler :: #import "Compiler";
+SIMD :: #import "Extensions/SIMD";
+
+VECTORIZE :: #run Compiler.get_build_options().optimization_level == .RELEASE;
 
 LANES :: 4;
 PLACES_OF_SHORT_ROWS :: 64;
@@ -139,6 +159,44 @@ read_window :: inline (x: float64) -> float32 #no_abc {
     place := x * WINDOW_PLACES;
     whole := min(cast(s64) place, WINDOW_PLACES - 1);
     return values[whole] + (values[whole + 1] - values[whole]) * cast(float32) (place - whole);
+}
+
+Phase :: enum { ON_ROW; MIDPOINT; BETWEEN_ROWS; }
+
+stereo_frame :: (center: *float32, filter: Filter, row: s64, part: float32, target: *float32, $phase: Phase) #no_abc {
+    using SIMD;
+    reach := filter.reach;
+    before := filter.rows + row * reach;
+    after := filter.rows + (filter.places - row) * reach;
+    past_near, past_far, future_near, future_far: f32x4;
+    for 0..reach / LANES - 1 {
+        i := it * LANES;
+        past := center - i * 2;
+        future := center + i * 2 + 2;
+        past_weights := load(f32x4, before + i);
+        #if phase != .ON_ROW {
+            past_weights = past_weights + (load(f32x4, before + reach + i) - past_weights) * part;
+        }
+        future_weights := past_weights;
+        #if phase != .MIDPOINT {
+            future_weights = load(f32x4, after + i);
+            #if phase == .BETWEEN_ROWS future_weights = future_weights + (load(f32x4, after - reach + i) - future_weights) * part;
+        }
+        past_near = past_near + load(f32x4, past - 2) * shuffle(past_weights, .[1, 1, 0, 0]);
+        past_far = past_far + load(f32x4, past - 6) * shuffle(past_weights, .[3, 3, 2, 2]);
+        future_near = future_near + load(f32x4, future) * shuffle(future_weights, .[0, 0, 1, 1]);
+        future_far = future_far + load(f32x4, future + 4) * shuffle(future_weights, .[2, 2, 3, 3]);
+    }
+    sum := (past_near + past_far) + (future_near + future_far);
+    left, right := sum[0] + sum[2], sum[1] + sum[3];
+    #if phase == .BETWEEN_ROWS for reach - (reach % LANES)..reach - 1 {
+        a := before[it] + (before[it + reach] - before[it]) * part;
+        b := after[it] + (after[it - reach] - after[it]) * part;
+        left += center[-2 * it] * a + center[2 * it + 2] * b;
+        right += center[-2 * it + 1] * a + center[2 * it + 3] * b;
+    }
+    target[0] = left;
+    target[1] = right;
 }
 
 add_side :: (sums: *[$CHANNELS] float32, side: Side, channel: s64) #no_abc {

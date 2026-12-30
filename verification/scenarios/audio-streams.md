@@ -125,6 +125,42 @@ The filters differ because raylib's is simpler. For 44,100 to 48,000 Hz:
 
 ## Speed
 
+For the stereo filter, build `resampler.jai` and `mixer.jai` with `-o` as well as the default settings.
+The [channel check](waves.md#changing-the-rate-of-a-stream) compares each side with the same samples in mono.
+The default build and the ends of a sound use the scalar filter.
+
+For [#146](https://github.com/markinspencer/mrknlib/issues/146), mix a 441 Hz tone in stereo at 44,100 Hz
+output in blocks of 512 frames. Play one sound and its aliases. Divide the amplitude of 0.4 by
+the number of voices and set the right sample to half the left with the opposite sign. Time the mixer alone.
+Skip four blocks and take the median of the next 32. Check the peak, the stereo levels and the number of
+crossings through zero. Alternate the builds for eight runs each.
+
+These are the median block times and ranges in milliseconds on 2026-12-29 with `-o` and raylib 6.2 in release mode.
+One block lasts 11.61 ms. The earlier build was `59a7f1af`. The [guide](../../modules/mrknlib/audio-streams.md#how-many-sounds-can-play)
+also lists the medians of five runs without `-o`.
+
+| Stereo sounds | Earlier | Now | raylib |
+| --- | ---: | ---: | ---: |
+| 64 at 44,100 Hz | 0.034 (0.034 to 0.035) | 0.035 (0.034 to 0.036) | 0.240 (0.238 to 0.244) |
+| 64 at 22,050 Hz | 1.458 (1.447 to 1.497) | 0.368 (0.364 to 0.397) | 0.240 (0.239 to 0.244) |
+| 64 at 40,000 Hz | 1.529 (1.503 to 1.603) | 0.797 (0.781 to 0.889) | 0.242 (0.238 to 0.246) |
+| 64 at 48,000 Hz | 1.760 (1.730 to 1.980) | 1.066 (0.945 to 1.145) | 0.240 (0.238 to 0.243) |
+| 64 at 44,100 Hz, pitch 1.5 | 1.923 (1.908 to 2.881) | 0.801 (0.782 to 0.823) | 0.584 (0.578 to 0.615) |
+| 400 at 44,100 Hz, pitch 1.5 | 12.161 (12.128 to 12.292) | 5.149 (5.129 to 5.477) | 3.665 (3.634 to 3.689) |
+
+At pitch 1.5 with 400 sounds, all eight medians stayed below half a block. Individual blocks took
+up to 11.29 ms, with 95 percent at or below 5.99 ms.
+
+Compare the samples of every block with the earlier build, including the four warm-up blocks.
+In 368,640 samples from the five rates and pitches with both 64 and 400 voices, the largest difference
+was 0.00000453. A separate comparison of 2,079,104 stereo samples of noise through the resampler
+gave a largest difference of 0.000000537 with `-o` and zero in the default build.
+
+The half-rate case lands on a sample or halfway between two samples. Other rates often need different
+weights on the two sides. raylib converts the file when it loads and uses a simpler filter for pitch.
+
+### Before the stereo filter optimization
+
 Measured on 2026-12-29 on one core for 10 ms of sound at 48,000 Hz. The time is for one of 1000
 sounds that play at once and share their samples.
 
@@ -150,5 +186,4 @@ frames at 44,100 Hz takes the 11.6 ms that the block lasts.
 | 44,100 Hz, pitch 1.5 | 390 | 75 | 1,270 |
 
 An independent measurement with SDL's silent output, which adds the public calls and the thread of the
-output, gave about 11,000, 480 and 380 sounds with `-o`. The guide uses these numbers, and for
-another rate the lower ones of files with 48,000 Hz.
+output, gave about 11,000, 480 and 380 sounds with `-o`.

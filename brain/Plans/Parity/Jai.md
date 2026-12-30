@@ -275,6 +275,10 @@ A source inspection of the public library at `7e1a8c5` found these migration poi
 | `Windows`, `Vulkan`, `d3d12` and `dxgi` supply native bindings. | Check structure layouts, feature switches and lifetimes before comparing images. Identify external SDK requirements independently. |
 | `Basic`, `String`, `Unicode`, `Hash_Table` and `Math` support existing algorithms. | Verify overloads, temporary storage, text iteration and numeric precision. Preserve the contracts of [Vec2 and transforms](../../../modules/mrknlib/transforms.jai) and [Vec3 and cameras](../../../modules/mrknlib/camera.jai). |
 
+The [stereo resampler](../../../modules/mrknlib/resampler/filter.jai) uses Jacket's `Extensions/SIMD` in optimized builds.
+When changing compilers, check unaligned four-float loads and lane order against the [single-channel results](../../../verification/scenarios/waves.md#changing-the-rate-of-a-stream).
+Repeat the [mixing timings](../../../verification/scenarios/audio-streams.md#speed) in both builds.
+
 Release 2 uses the CPU-only `Extensions/Image` module supplied by the
 Jacket 0.47.0 distribution for PNG and JPEG texture input. The
 [image guide](../../../modules/mrknlib/images.md) describes the supported

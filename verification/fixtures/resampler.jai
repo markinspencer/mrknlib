@@ -144,22 +144,20 @@ check_long_streams :: () {
     print("Long streams\n");
 }
 
-check_channels :: () {
-    CHANNELS :: 5;
+check_channels :: (channels: s64) {
     FRAMES :: 2000;
-    input := noise(FRAMES * CHANNELS);
-    for rates: Rates.[.{44100, 48000}, .{3, 2}] {
-        output := converted(input, CHANNELS, rates, 480, 480);
-        for channel: 0..CHANNELS - 1 {
+    input := noise(FRAMES * channels);
+    for rates: Rates.[.{44100, 48000}, .{48000, 44100}, .{1, 2}, .{3, 2}] {
+        output := converted(input, channels, rates, 480, 480);
+        for channel: 0..channels - 1 {
             single := NewArray(FRAMES, float32);
-            for * single it.* = input[it_index * CHANNELS + channel];
+            for * single it.* = input[it_index * channels + channel];
             for converted(single, 1, rates, 480, 480) {
-                found := output[it_index * CHANNELS + channel];
+                found := output[it_index * channels + channel];
                 require(abs(it - found) < 0.00001, "channel % has % instead of % at frame %", channel, found, it, it_index);
             }
         }
     }
-    print("Channels\n");
 }
 
 check_tone :: (rates: Rates, part_of_limit: float64) {
@@ -349,7 +347,9 @@ main :: () {
     check_pieces();
     check_frame_counts();
     check_long_streams();
-    check_channels();
+    check_channels(2);
+    check_channels(5);
+    print("Channels\n");
     check_tones();
     check_high_ratios();
     check_changing_rates();

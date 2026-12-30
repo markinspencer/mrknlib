@@ -40,6 +40,7 @@ A program for raylib 6.2 on Windows finds a call for each function it uses. 108 
 | R7 | M18 | [#137](https://github.com/markinspencer/mrknlib/issues/137) | 7.1 | Waves and decoders |
 | R7 | M18 | [#138](https://github.com/markinspencer/mrknlib/issues/138) | 7.2 | Control of sounds, streams and processors |
 | R7 | M18 | [#139](https://github.com/markinspencer/mrknlib/issues/139) | 7.3 | Music |
+| R7 | M18 | [#146](https://github.com/markinspencer/mrknlib/issues/146) | 7.5 | Faster mixing at other sample rates and pitches |
 | R7 | M18 | [#140](https://github.com/markinspencer/mrknlib/issues/140) | 7.4 | Review of R7 |
 | R8 | M19 | [#141](https://github.com/markinspencer/mrknlib/issues/141) | 8.1 | Stereo rendering and `swap_screen_buffer` |
 | R8 | M19 | [#142](https://github.com/markinspencer/mrknlib/issues/142) | 8.2 | Remaining image files, compressed textures |
@@ -61,7 +62,8 @@ all programs and tests on both renderers and a look at the pictures.
 | 7.1 | | Waves: load, copy, crop, convert, export. Decoders for WAV, OGG, MP3, QOA and FLAC | Samples beside those of raylib's decoders, for files of several encoders, rates and channels. Damaged files. |
 | 7.2 | | Mixer: pause, pitch, pan, streams, callbacks, processors, `update_sound` | A captured mix with known tones, sample by sample where the rate stays the same. No click at a pause, a buffer edge or the end. |
 | 7.3 | 7.1, 7.2 | Music in all formats with XM and MOD, seek, loop, time | A two second file with a tone in each second. Known positions after seek, pause and a loop. XM and MOD beside raylib's samples. |
-| 7.4 | 7.1 to 7.3 | Independent review of R7 | [Release checks](#release-checks) |
+| 7.5 | 7.3 | Mix stereo sounds faster at other sample rates and pitches with the same filter | [Block times beside raylib](../../verification/scenarios/audio-streams.md#speed) for 64 and 400 sounds, with sample differences limited to rounding. |
+| 7.4 | 7.1 to 7.3, 7.5 | Independent review of R7 | [Release checks](#release-checks) |
 | 8.1 | | Stereo rendering with `load_vr_stereo_config`. `swap_screen_buffer` with a counterpart of raylib's switch `SUPPORT_CUSTOM_FRAME_CONTROL`, where `end_drawing` neither shows the frame nor waits nor reads events | Both eyes have known places for a known point, on both renderers. raylib's examples for stereo and for custom frame control draw the same picture. |
 | 8.2 | | KTX, ASTC, PKM, PVR and PEP files, saving KTX and PEP, textures that stay compressed, also from DDS files | Pixels beside raylib's and the encoder's source picture. Edge blocks and mip levels. A clear error where the graphics card lacks a format. |
 | 8.3 | | VOX and M3D models | Vertices, colors, bones and poses beside raylib's |
