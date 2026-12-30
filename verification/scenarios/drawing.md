@@ -32,11 +32,11 @@ $captures = [ordered]@{
     batching = 7
     camera = 4
     textures = 3
-    sprites = 6
-    shapes = 6
+    sprites = 7
+    shapes = 8
     effects = 5
-    targets = 9
-    text = 9
+    targets = 12
+    text = 10
 }
 $exe = '.\build\drawing-check.exe'
 foreach ($backend in 'vulkan', 'd3d12') {
@@ -65,7 +65,7 @@ foreach ($backend in 'vulkan', 'd3d12') {
 }
 ```
 
-Expect 48 client BMPs and four target readbacks per renderer. Require
+Expect 55 client BMPs and four target readbacks per renderer. Require
 an exact RGB match for every client pixel and an exact RGBA match for
 every target texel. The fixture checks the expected values even if both
 renderers produce the same wrong result. Inspect the images at the points
@@ -91,7 +91,7 @@ where the fixture reports it.
 | [Shapes](shapes.md) | 13, 13, 8, 3, 1, 1, 5, 1 | Clipped lines, rings, transparent layers and rings that grow outward |
 | [Effects](effects.md) | 3, 3, 8, 6, 2 | Parameter changes and the following plain sprite |
 | [Targets](targets.md) | 13, 5, 10, 5, 2, 5, 5, 5 | Corner colors, alpha, restored tint and viewport |
-| [Text](text.md) | 0, 23, 32 frames of 3, 28, 32 frames of 5, 1, 5 | Baselines, accents, fallback and the 5 by 11 clipped cell |
+| [Text](text.md) | 0, 23, 32 frames of 3, 28, 32 frames of 5, 1, 3, 5 | Baselines, accents, fallback and the 5 by 11 clipped cell |
 
 Check the fifth batching frame for 6,000 vertices in one draw. In the
 sixth frame, a capacity of two must split five rectangles into groups
