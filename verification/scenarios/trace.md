@@ -67,8 +67,8 @@ Expect `PASS messages with a window`.
 | Step | Messages |
 | --- | --- |
 | Three frames without `end_mode_2d` | One, `Frame discarded. Call end_mode_2d() before the frame ends.` |
-| `load_texture` without a file and with a compressed picture | One each, the text that the call returned |
-| `load_model` with a compressed picture. The callback only stores the message, or it reads a file that does not exist, or it loads the same model again. | One. It names the material and the reason. The model loads. |
+| `load_texture` without a file and with a PVRT picture, which no graphics card for Windows reads | One each, the text that the call returned |
+| `load_model` with the same PVRT picture. The callback only stores the message, or it reads a file that does not exist, or it loads the same model again. | One. It names the material and the reason. The model loads. |
 | `load_shader` without a file and `load_shader_from_memory` with a mistake | One each, the text that the call returned |
 
 ## Check the default output and fatal messages

@@ -27,8 +27,9 @@ The squares below come from an image with three mip levels in different colors.
 They show 16, 8, 4 and 2 pixels, so they must have the colors of level 0, 1, 2
 and again 2.
 
-An empty image, pixels that do not fit the size, a compressed image and a call
-without a window return an error.
+An empty image, pixels or compressed blocks that do not fit the size and a call
+without a window return an error. [Block textures](block-textures.md) covers
+compressed images.
 
 ## A texture becomes an image
 

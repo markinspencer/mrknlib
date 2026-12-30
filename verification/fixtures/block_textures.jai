@@ -18,8 +18,33 @@ GLSL
 MOST_DIFFERENCE :: 8;
 KEEPS_BLOCKS :: "keeps its compressed blocks";
 
+MODEL :: #string END
+mtllib %1.mtl
+v -1 -1 0
+v 1 -1 0
+v 1 1 0
+v -1 1 0
+vt 0 0
+vt 1 0
+vt 1 1
+vt 0 1
+usemtl tile
+f 1/1 2/2 3/3 4/4
+END
+
+FONT :: #string END
+info face="Tile" size=32 bold=0 italic=0
+common lineHeight=32 base=32 scaleW=32 scaleH=32 pages=1 packed=0
+page id=0 file="%1.ktx"
+chars count=1
+char id=65 x=0 y=0 width=32 height=32 xoffset=0 yoffset=0 xadvance=32 page=0 chnl=15
+END
+
+Draw_From :: #type (kind: string) -> Image;
+
 swapped_channels: Shader;
 quad: Mesh;
+shared_blocks, shared_colors: Image;
 
 check :: (ok: bool, action: string) {
     if ok return;
@@ -85,14 +110,23 @@ draw_on_mesh :: (texture: Texture2D, target: Rectangle) {
 
 picture_of :: (texture: Texture2D, level: s64, background: Color, draw: Way_To_Draw) -> Image {
     width, height := max(texture.width >> level, 1), max(texture.height >> level, 1);
+    target := begin_picture(width, height, background);
+    draw(texture, .{0, 0, xx width, xx height});
+    return end_picture(target);
+}
+
+begin_picture :: (width: s64, height: s64, background: Color) -> RenderTexture2D {
     target, error := load_render_texture(width, height);
     check(!error, error);
-    defer unload_render_texture(target);
     ok:, error = begin_texture_mode(target);
     check(ok, error);
     clear_background(background);
-    draw(texture, .{0, 0, xx width, xx height});
-    ok, error = end_texture_mode();
+    return target;
+}
+
+end_picture :: (target: RenderTexture2D) -> Image {
+    defer unload_render_texture(target);
+    ok, error := end_texture_mode();
     check(ok, error);
     image:, error = load_image_from_texture(target.texture);
     check(!error, error);
@@ -103,11 +137,17 @@ largest_difference :: (a: Texture2D, b: Texture2D, draw: Way_To_Draw) -> s64 {
     worst: s64;
     for background: Color.[BLACK, WHITE] for level: 0..a.mipmaps-1 {
         first, second := picture_of(a, level, background, draw), picture_of(b, level, background, draw);
-        for first.data worst = max(worst, abs(cast(s64) it - second.data[it_index]));
-        unload_image(first);
-        unload_image(second);
+        worst = max(worst, difference_of(first, second));
         reset_temporary_storage();
     }
+    return worst;
+}
+
+difference_of :: (first: Image, second: Image) -> s64 {
+    worst: s64;
+    for first.data worst = max(worst, abs(cast(s64) it - second.data[it_index]));
+    unload_image(first);
+    unload_image(second);
     return worst;
 }
 
@@ -122,7 +162,9 @@ check_same_picture :: (format: PixelFormat, width: s64, height: s64, mipmaps: s6
     stays := texture.format == format;
     is_dxt := format <= .COMPRESSED_DXT5_RGBA;
     is_on_vulkan := renderer_info().backend == .VULKAN;
-    check(stays || (!is_dxt && texture.format == .UNCOMPRESSED_R8G8B8A8), tprint("% became %", format, texture.format));
+    fills_blocks := width % 4 == 0 && height % 4 == 0;
+    can_be_unpacked := !is_dxt || (!is_on_vulkan && !fills_blocks);
+    check(stays || (can_be_unpacked && texture.format == .UNCOMPRESSED_R8G8B8A8), tprint("% became %", format, texture.format));
     check(!stays || is_dxt || is_on_vulkan, tprint("% stays compressed on Direct3D 12", format));
 
     worst: s64;
@@ -221,6 +263,60 @@ check_cubemap :: () {
     unload_texture(cubemap);
 }
 
+supply_file :: (name: string, state: *void) -> data: [] u8, ok: bool {
+    found, kind, type := split_from_left(name, #char ".");
+    if !found return .[], false;
+    if type == {
+        case "obj"; return cast([] u8) copy_string(tprint(MODEL, kind)), true;
+        case "mtl"; return cast([] u8) copy_string(tprint("newmtl tile\nmap_Kd %.ktx\n", kind)), true;
+        case "fnt"; return cast([] u8) copy_string(tprint(FONT, kind)), true;
+        case "ktx"; {
+            bytes, error := export_image_to_memory(ifx kind == "blocks" then shared_blocks else shared_colors, "ktx");
+            return bytes, !error;
+        }
+    }
+    return .[], false;
+}
+
+draw_model_from :: (kind: string) -> Image {
+    model, error := load_model(tprint("%.obj", kind));
+    check(!error, tprint("the model with % gave %", kind, error));
+    defer unload_model(model);
+    target := begin_picture(shared_blocks.width, shared_blocks.height, BLACK);
+    ok:, error = begin_mode_3d(.{position = .{0, 0, 1}, up = .{0, 1, 0}, fovy = 2, projection = .ORTHOGRAPHIC});
+    check(ok, error);
+    ok, error = draw_model(model, .{0, 0, 0}, 1);
+    check(ok, error);
+    end_mode_3d();
+    return end_picture(target);
+}
+
+draw_text_from :: (kind: string) -> Image {
+    font, error := load_font(tprint("%.fnt", kind));
+    check(!error, tprint("the font with % gave %", kind, error));
+    defer unload_font(font);
+    target := begin_picture(shared_blocks.width, shared_blocks.height, BLACK);
+    ok:, error = draw_text(font, "A", .{0, 0}, 32, 0, WHITE);
+    check(ok, error);
+    return end_picture(target);
+}
+
+check_model_and_font :: () {
+    shared_blocks = patterned_blocks(.COMPRESSED_DXT5_RGBA, 32, 32, 1);
+    shared_colors = unpacked_from(shared_blocks);
+    defer { unload_image(shared_blocks); unload_image(shared_colors); }
+    set_load_file_data_callback(supply_file);
+    defer set_load_file_data_callback(null);
+    for draw: Draw_From.[draw_model_from, draw_text_from] {
+        blank := end_picture(begin_picture(shared_blocks.width, shared_blocks.height, BLACK));
+        change := difference_of(draw("colors"), blank);
+        check(change > 200, tprint("only % of 255 appear", change));
+        worst := difference_of(draw("blocks"), draw("colors"));
+        check(worst <= MOST_DIFFERENCE, tprint("blocks differ by %", worst));
+        print("% with blocks differs by at most % of 255\n", ifx it_index then "A font" else "A model", worst);
+    }
+}
+
 used_video_memory :: () -> s64, known: bool {
     factory_iid := Win.GUID.{0x1bc6ea02, 0xef36, 0x464f, .[0xbf, 0x0c, 0x21, 0xca, 0x39, 0xe5, 0x16, 0x8a]};
     adapter_iid := Win.GUID.{0x645967a4, 0x1392, 0x4310, .[0xa7, 0x98, 0x80, 0x53, 0xce, 0x3e, 0x93, 0xfd]};
@@ -291,6 +387,7 @@ main :: () {
     check_astc();
     check_refused_formats();
     check_cubemap();
+    check_model_and_font();
     check_memory();
     show_nothing_new();
     print("PASS block textures on %\n", renderer_info().device_name);

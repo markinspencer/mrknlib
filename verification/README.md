@@ -82,6 +82,8 @@ them shows a window.
 | Colors | [Colors](scenarios/colors.md) |
 | CPU images, pixel formats | [Pixels](scenarios/pixels.md) |
 | Loading, decoding and exporting images | [Image files](scenarios/image-files.md) |
+| KTX, PKM, PVR, ASTC and PEP files, unpacking blocks | [Texture files](scenarios/texture-files.md) |
+| Compressed textures on the graphics card | [Block textures](scenarios/block-textures.md) |
 | Screenshots and reading the window | [Reading the window](scenarios/reading-window.md) |
 | Generating and editing images | [Image editing](scenarios/image-editing.md) |
 | Painting into images | [Image painting](scenarios/image-painting.md) |
