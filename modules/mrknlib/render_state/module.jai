@@ -15,10 +15,17 @@ Source_Region :: struct {
     left, top, right, bottom: float32;
 }
 
+Drawing_Modes :: enum_flags u8 {
+    OWN_SHADER;
+    BOTH_EYES;
+    TURNED_EYES;
+}
+
 Drawing_State :: struct {
     output_id: u64;
     width, height: float32;
     four_samples: bool;
+    modes: Drawing_Modes;
     camera: Camera_Placement;
     clip: backend.Clip;
     clip_edges: Source_Region;
@@ -27,7 +34,6 @@ Drawing_State :: struct {
     effect: backend.Effect;
     view: View_3D;
     shader: Active_Shader;
-    eyes: Both_Eyes;
 }
 
 Shapes_Texture :: struct {
@@ -72,7 +78,6 @@ Frame :: struct {
     shaders: backend.Shader_Draws;
     prepared: Prepared_Shader;
     batches: [..] backend.Batch;
-    recorded: Recording_Start;
     batch_limit: u32;
     window_has_depth: bool;
     waits_for_swap, already_shown: bool;
@@ -83,6 +88,8 @@ Frame :: struct {
     shapes: Shapes_Texture;
     clip_planes: Clip_Planes;
     reported_error: string;
+    recorded: Recording_Start;
+    seen: [2] [2] Eye_View;
 }
 
 frame: Frame;
@@ -209,7 +216,7 @@ Placed_Rectangle :: struct {
 }
 
 outside_frame :: (corners: [4] Vector2) -> bool {
-    if shader_is_active() || frame.eyes.active return false;
+    if frame.modes return false;
     minimum := corners[0];
     maximum := corners[0];
     for corner: corners {
@@ -240,7 +247,7 @@ clip_position :: (point: Vector2) -> [2] float32 {
 }
 
 append_rectangle :: (corners: [4] Vector2, vertex: backend.Vertex, texture_id: u64 = 0) {
-    if corners[0].y != corners[1].y || corners[0].x != corners[3].x || frame.eyes.active {
+    if corners[0].y != corners[1].y || corners[0].x != corners[3].x || stereo_is_active() {
         append_corners(corners, .[vertex, vertex, vertex, vertex], texture_id);
         return;
     }
@@ -267,7 +274,7 @@ append_placed :: (corners: [4] Vector2, vertices: [4] backend.Vertex, texture_id
 TOWARDS_NEXT_PIXEL :: 1.0 / 64;
 
 append_thin_line :: (from: Vector2, to: Vector2, color: Color) {
-    if frame.eyes.active {
+    if stereo_is_active() {
         record_thin_line(from, to, color);
         return;
     }
@@ -278,7 +285,7 @@ append_thin_line :: (from: Vector2, to: Vector2, color: Color) {
     if start[major] > end[major] start, end = end, start;
     length := end[major] - start[major];
     first, last := start[major], end[major];
-    if !places_change_later() {
+    if !frame.shader.moves_vertices {
         first = max(first, 0.0);
         last = min(last, cast(float64) (ifx major == 0 then frame.width else frame.height));
     }
@@ -351,11 +358,11 @@ has_shapes_texture :: () -> bool {
 }
 
 shapes_are_textured :: () -> bool {
-    return has_shapes_texture() || ((shader_is_active() || frame.eyes.active) && !frame.shapes.plain);
+    return has_shapes_texture() || (frame.modes && !frame.shapes.plain);
 }
 
 places_change_later :: inline () -> bool {
-    return frame.shader.moves_vertices || frame.eyes.active;
+    return frame.shader.moves_vertices || stereo_is_active();
 }
 
 without_shapes_texture :: () #expand {
@@ -478,7 +485,7 @@ append_quad :: (texture_id: u64, corners: [4] backend.Vertex, outside := false) 
 
     if frame.batches.count {
         last := *frame.batches[frame.batches.count - 1];
-        if !last.depth && !last.lines && !last.closed && !last.shader_setup && last.count && last.count < frame.batch_limit && last.output_id == frame.output_id &&
+        if !last.depth && !last.closed && !last.shader_setup && last.count && last.count < frame.batch_limit && last.output_id == frame.output_id &&
            last.texture_id == texture_id && backend.same_clip(last.clip, frame.clip) &&
            backend.same_blend(last.blend, frame.blend) && same_effect(*last.effect, *frame.effect) {
             last.count += 1;

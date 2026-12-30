@@ -132,7 +132,7 @@ draw_circle_lines :: (center_x: int, center_y: int, radius: float32, color: Colo
 draw_circle_lines :: (center: Vector2, radius: float32, color: Color) -> bool, string {
     error := draw_2d_scope_error("draw_circle_lines");
     if error return false, error;
-    if frame.eyes.active {
+    if stereo_is_active() {
         ok:, error = draw_poly_lines(center, CIRCLE_SEGMENTS, radius, 0, color);
         return ok, error;
     }

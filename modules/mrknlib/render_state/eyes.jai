@@ -3,9 +3,12 @@ Eye_View :: struct {
     clip: Rows;
 }
 
-Both_Eyes :: struct {
-    active, turned: bool;
-    seen: [2] Eye_View;
+stereo_is_active :: inline () -> bool {
+    return (frame.modes & .BOTH_EYES) != 0;
+}
+
+seen_by_eyes :: () -> *[2] Eye_View {
+    return *frame.seen[ifx frame.output_id then 1 else 0];
 }
 
 Recording_Start :: struct {
@@ -41,7 +44,7 @@ as_seen_by_both :: (view: View_3D) -> View_3D {
 }
 
 start_recording :: () {
-    if !frame.eyes.active return;
+    if !stereo_is_active() return;
     close_batch();
     using frame;
     recorded = .{rectangles.count, triangles.count, meshes.count, instances.count, squares.count,
@@ -60,7 +63,7 @@ record_thin_line :: no_inline (from: Vector2, to: Vector2, color: Color) {
         frame.batches[frame.batches.count - 1].count += 1;
         return;
     }
-    array_add(*frame.batches, .{output_id = frame.output_id, count = 1, clip = frame.clip, blend = frame.blend, effect = frame.effect, lines = true});
+    array_add(*frame.batches, .{output_id = frame.output_id, count = 1, clip = frame.clip, blend = frame.blend, effect = frame.effect, lines = true, closed = true});
 }
 
 #scope_file
@@ -68,7 +71,7 @@ record_thin_line :: no_inline (from: Vector2, to: Vector2, color: Color) {
 #import "Basic";
 
 continues_lines :: (last: *backend.Batch) -> bool {
-    return last.lines && !last.depth && !last.closed && !last.shader_setup && last.output_id == frame.output_id &&
+    return last.lines && !last.depth && !last.shader_setup && last.output_id == frame.output_id &&
            backend.same_clip(last.clip, frame.clip) && backend.same_blend(last.blend, frame.blend) && same_effect(*last.effect, *frame.effect);
 }
 

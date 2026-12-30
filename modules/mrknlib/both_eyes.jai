@@ -1,18 +1,18 @@
 #scope_module
 
 show_to_both_eyes :: () {
-    if !frame.eyes.active return;
+    if !stereo_is_active() return;
     recorded := take_recorded_drawings();
     defer free_drawings(recorded);
     drawing := frame.drawing;
     width, height := pixels_of_output();
-    frame.eyes = .{};
-    frame.shader = .{};
+    frame.modes = 0;
     frame.width, frame.height = max(Math.floor(cast(float32) width / 2), 1), cast(float32) height;
     frame.view.width, frame.view.height = frame.width, frame.height;
     recorded_size := Vector2.{drawing.width, drawing.height};
-    show_to_eye(recorded, recorded_size, *drawing.eyes.seen[0], .LEFT);
-    show_to_eye(recorded, recorded_size, *drawing.eyes.seen[1], .RIGHT);
+    seen := seen_by_eyes();
+    show_to_eye(recorded, recorded_size, *seen.*[0], .LEFT);
+    show_to_eye(recorded, recorded_size, *seen.*[1], .RIGHT);
     frame.drawing = drawing;
     start_recording();
 }

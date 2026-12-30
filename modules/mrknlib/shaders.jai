@@ -60,18 +60,18 @@ ShaderAttributeDataType :: enum s32 {
 begin_shader_mode :: (shader: Shader) -> bool, string {
     if !frame_accepts_draws() return false, "Call begin_drawing() before begin_shader_mode().";
     if frame.effect.active return false, "Call end_effect() before begin_shader_mode().";
-    frame.shader = .{};
+    use_shader(.{});
     if !is_shader_valid(shader) return false, NO_SHADER;
     width, height := pixels_of_output();
     automatic := automatic_locations(shader);
     automatic.specular_color = programs.NO_LOCATION;
-    frame.shader = .{shader.id, automatic, width, height, programs.find(shader.id).moves_vertices};
+    use_shader(.{shader.id, automatic, width, height, programs.find(shader.id).moves_vertices});
     return true, "";
 }
 
 end_shader_mode :: () -> bool, string {
-    if !frame.shader.id return false, "Call begin_shader_mode() before end_shader_mode().";
-    frame.shader = .{};
+    if !shader_is_active() return false, "Call begin_shader_mode() before end_shader_mode().";
+    use_shader(.{});
     return true, "";
 }
 
@@ -217,7 +217,7 @@ set_bone_matrices :: (shader: Shader, matrices: [] Matrix) {
 
 set_bone_matrices_of_last_draw :: (shader: Shader, matrices: [] Matrix) {
     using frame.shaders;
-    setups_of_draw := ifx frame.eyes.active then frame.eyes.seen.count else 1;
+    setups_of_draw := ifx stereo_is_active() then seen_by_eyes().count else 1;
     for 1..setups_of_draw write_bone_matrices(shader, matrices, values.data + setups[setups.count - it].first_value_byte);
 }
 

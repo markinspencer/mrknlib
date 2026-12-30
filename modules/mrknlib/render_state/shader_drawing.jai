@@ -25,8 +25,14 @@ Prepared_Shader :: struct {
     view: View_3D;
 }
 
+use_shader :: (shader: Active_Shader) {
+    frame.shader = shader;
+    if shader.id frame.modes |= .OWN_SHADER;
+    else         frame.modes &= ~.OWN_SHADER;
+}
+
 shader_is_active :: inline () -> bool {
-    return frame.shader.id != 0;
+    return (frame.modes & .OWN_SHADER) != 0;
 }
 
 shader_error :: inline () -> string {
@@ -195,9 +201,10 @@ prepared_setup :: () -> u32 {
 
 add_setup :: (program: *programs.Program, shader: Active_Shader, textures: [] backend.Shader_Texture, surface: Surface) -> u32 {
     seen_from, projected := camera_matrices();
-    if !frame.eyes.active return add_setup(program, shader, textures, surface, seen_from, projected);
-    for eye: frame.eyes.seen add_setup(program, shader, textures, surface, product(eye.offset, seen_from), eye.projection);
-    return xx (frame.shaders.setups.count - frame.eyes.seen.count + 1);
+    if !stereo_is_active() return add_setup(program, shader, textures, surface, seen_from, projected);
+    seen := seen_by_eyes();
+    for eye: seen.* add_setup(program, shader, textures, surface, product(eye.offset, seen_from), eye.projection);
+    return xx (frame.shaders.setups.count - seen.count + 1);
 }
 
 add_setup :: (program: *programs.Program, shader: Active_Shader, textures: [] backend.Shader_Texture, surface: Surface, seen_from: Rows, projected: Rows) -> u32 {

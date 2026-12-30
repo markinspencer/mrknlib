@@ -25,8 +25,8 @@ draw_line_dashed :: (start: Vector2, end: Vector2, dash_size: int, space_size: i
     length := distance(start, end);
     period := cast(float64) dash_size + space_size;
     shown_period := cast(float64) to_screen_length(1) * period;
-    too_short := !frame.eyes.active && shown_period < 1;
-    too_many := frame.eyes.active && length / period > MOST_MOVED_DASHES;
+    too_short := !stereo_is_active() && shown_period < 1;
+    too_many := stereo_is_active() && length / period > MOST_MOVED_DASHES;
     if dash_size <= 0 || space_size <= 0 || length < period || too_short || too_many {
         append_thin_line(to_screen(start), to_screen(end), color);
         return true, "";
@@ -226,7 +226,7 @@ draw_circle_gradient :: (center: Vector2, radius: float32, inner: Color, outer: 
     without_shapes_texture();
     size := Math.abs(radius);
     arc := Arc.{center = center, step = 360.0 / CIRCLE_SEGMENTS, segments = CIRCLE_SEGMENTS, closed = true};
-    keeps_corners := shader_is_active() || frame.eyes.active;
+    keeps_corners := shader_is_active() || stereo_is_active();
     rim := arc_rim(arc, ifx keeps_corners then size else corner_reach(arc, size));
     middle, shown := to_screen(center), to_screen_length(size);
     vertex: backend.Vertex;
@@ -568,7 +568,7 @@ append_ring_piece :: (arc: Arc, inner: float64, outer: float64, color: Color) {
 }
 
 append_thin_rectangle :: (rec: Rectangle, color: Color) {
-    if frame.eyes.active {
+    if stereo_is_active() {
         scratch();
         append_traces(color, rounded_rim(rec, 0.5, 0, 0));
         return;

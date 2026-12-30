@@ -55,24 +55,26 @@ unload_vr_stereo_config :: (config: VrStereoConfig) -> bool, string {
 begin_vr_stereo_mode :: (config: VrStereoConfig) -> bool, string {
     if !frame_accepts_draws() return false, "Call begin_drawing() before begin_vr_stereo_mode().";
     if frame.view.active return false, "Call end_mode_3d() before begin_vr_stereo_mode().";
-    if frame.eyes.active return false, "Call end_vr_stereo_mode() before starting it again.";
+    if stereo_is_active() return false, "Call end_vr_stereo_mode() before starting it again.";
     for 0..1 if !shows_a_picture(config.view_offset[it], config.projection[it]) {
         return false, "Provide a config from load_vr_stereo_config() to begin_vr_stereo_mode().";
     }
-    frame.eyes.active = true;
-    for * frame.eyes.seen it.* = eye_view(config.view_offset[it_index], config.projection[it_index]);
-    for frame.eyes.seen frame.eyes.turned |= !looks_straight_ahead(it);
+    frame.modes |= .BOTH_EYES;
+    for * seen_by_eyes().* {
+        it.* = eye_view(config.view_offset[it_index], config.projection[it_index]);
+        if !looks_straight_ahead(it.*) frame.modes |= .TURNED_EYES;
+    }
     frame.prepared = .{};
     start_recording();
     return true, "";
 }
 
 end_vr_stereo_mode :: () -> bool, string {
-    if !frame.eyes.active return false, "Call begin_vr_stereo_mode() before end_vr_stereo_mode().";
+    if !stereo_is_active() return false, "Call begin_vr_stereo_mode() before end_vr_stereo_mode().";
     if frame.view.active return false, "Call end_mode_3d() before end_vr_stereo_mode().";
     show_to_both_eyes();
     close_batch();
-    frame.eyes = .{};
+    frame.modes &= ~(.BOTH_EYES | .TURNED_EYES);
     frame.prepared = .{};
     return true, "";
 }

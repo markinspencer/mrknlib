@@ -75,16 +75,16 @@ clear_background :: (color: Color) -> bool, string {
         frame.background = color;
         frame.already_shown = false;
     } else {
-        blend, effect, shader := frame.blend, frame.effect, frame.shader;
+        blend, effect, modes := frame.blend, frame.effect, frame.modes;
         frame.blend = .{};
         frame.effect = .{};
-        frame.shader = .{};
+        frame.modes = 0;
         rgba := color_bytes(color);
         if rgba[3] != 255 frame.blend = ifx window.flags & .WINDOW_TRANSPARENT then REPLACE_PREMULTIPLIED else REPLACE;
         append_box(0, 0, frame.width, frame.height, .{color = rgba});
         frame.blend = blend;
         frame.effect = effect;
-        frame.shader = shader;
+        frame.modes = modes;
         clear_window_depth();
     }
     return true, "";
@@ -138,7 +138,7 @@ end_texture_mode :: () -> bool, string {
     if frame.blending return false, "Call end_blend_mode() before end_texture_mode().";
     if frame.effect.active return false, "Call end_effect() before end_texture_mode().";
     if shader_is_active() return false, "Call end_shader_mode() before end_texture_mode().";
-    if frame.eyes.active return false, "Call end_vr_stereo_mode() before end_texture_mode().";
+    if stereo_is_active() return false, "Call end_vr_stereo_mode() before end_texture_mode().";
     frame.drawing = frame.window_drawing;
     start_recording();
     return true, "";
@@ -218,7 +218,7 @@ fit_drawing_to_window :: () {
     if drawing.view.active {
         using drawing.view;
         width, height = pixels_of_window();
-        if !drawing.eyes.active scale_x = -scale_y * height / width;
+        if !(drawing.modes & .BOTH_EYES) scale_x = -scale_y * height / width;
     }
 }
 
@@ -475,7 +475,7 @@ discarding_error :: () -> string {
     if frame.blending return "Frame discarded. Call end_blend_mode() before the frame ends.";
     if frame.effect.active return "Frame discarded. Call end_effect() before the frame ends.";
     if shader_is_active() return "Frame discarded. Call end_shader_mode() before the frame ends.";
-    if frame.eyes.active return "Frame discarded. Call end_vr_stereo_mode() before the frame ends.";
+    if stereo_is_active() return "Frame discarded. Call end_vr_stereo_mode() before the frame ends.";
     return "";
 }
 

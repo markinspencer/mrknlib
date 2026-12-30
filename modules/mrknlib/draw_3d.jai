@@ -7,7 +7,7 @@ begin_mode_3d :: (camera: Camera3D) -> bool, string {
     view, error := view_through(camera, width, height);
     if !error && frame.output_id error = prepare_depth(renderer_types.depth_id(frame.output_id));
     if error return false, error;
-    frame.view = ifx frame.eyes.active then as_seen_by_both(view) else view;
+    frame.view = ifx stereo_is_active() then as_seen_by_both(view) else view;
     projected_basis_count = 0;
     return true, "";
 }
@@ -72,7 +72,7 @@ draw_mesh_instanced :: (mesh: Mesh, material: Material, transforms: [] Matrix, t
         tint := ifx tints.count then tints[it_index] else WHITE;
         maximum:, error = project_mesh(draw, look, columns_of(transform.*), tint);
         if error return false, error;
-        if cull && !frame.eyes.active && outside_view(draw.clip[3], maximum) continue;
+        if cull && !stereo_is_active() && outside_view(draw.clip[3], maximum) continue;
         if tint.a != 255 look.opaque = false;
         count += 1;
     }
@@ -166,10 +166,10 @@ append_lines_3d :: (points: [] Vector3, color: Color) -> error: string {
             frame.triangles.count = first;
             return OUT_OF_RANGE;
         }
-        if frame.eyes.active append_triangle(.[start, end, end], color);
+        if stereo_is_active() append_triangle(.[start, end, end], color);
         else append_line(start, end, color);
     }
-    queue_triangles(frame.triangles.count - first, lines = frame.eyes.active);
+    queue_triangles(frame.triangles.count - first, lines = stereo_is_active());
     return "";
 }
 
