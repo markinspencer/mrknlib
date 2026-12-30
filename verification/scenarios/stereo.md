@@ -100,6 +100,7 @@ In a disposable copy of `modules`, change one of these at a time. The named pict
 | Leave out `show_to_both_eyes` in `clear_background` | `clips-and-clearing` |
 | Draw 2D shapes before the near plane | `edges-of-depth` |
 | Leave out `show_to_both_eyes` in `begin_texture_mode`, or `start_recording` in `end_texture_mode` | `targets` |
+| Keep the eyes of the window and of a render texture in one place | `targets` |
 | Leave out `show_to_both_eyes` before a texture is read | `reading-while-recording` |
 | Leave out the refusal of 2D drawings for turned eyes, or of `end_texture_mode` in the open mode | The refused call returns `true` |
 | Leave out `show_to_both_eyes` when the window changes its size | `resized` |
