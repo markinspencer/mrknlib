@@ -231,10 +231,17 @@ write_values :: (first_vertex: *void, stride: s64, values_per_vertex: s64, first
     }
 }
 
-all_opaque :: (pixels: [] u8) -> bool {
-    colors: [] [4] u8 = .{pixels.count / 4, xx pixels.data};
-    for colors if it[3] != 255 return false;
-    return true;
+all_opaque :: (pixels: [] u8, format: draw_renderer_types.PixelFormat) -> bool {
+    if format == {
+        case .UNCOMPRESSED_R8G8B8A8;
+            colors: [] [4] u8 = .{pixels.count / 4, xx pixels.data};
+            for colors if it[3] != 255 return false;
+            return true;
+        case .COMPRESSED_DXT1_RGB; #through;
+        case .COMPRESSED_ETC1_RGB; #through;
+        case .COMPRESSED_ETC2_RGB; return true;
+    }
+    return false;
 }
 
 #scope_file

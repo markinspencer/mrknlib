@@ -164,16 +164,31 @@ release_mesh :: (id: u64) -> bool {
 }
 
 create_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
-                   width: s32, height: s32, pixels: [] u8, supplied_levels: s32 = 1) -> u64, string {
+                   width: s32, height: s32, pixels: [] u8, supplied_levels: s32 = 1,
+                   format := PixelFormat.UNCOMPRESSED_R8G8B8A8) -> u64, string {
     if width <= 0 || height <= 0 return 0, "Texture dimensions must be positive.";
-    row := cast(s64) width * 4;
-    if !pixels.data || pixels.count < row * height return 0, "Texture data must contain every row of RGBA8 pixels.";
-    return allocate_texture(window, drawable_width, drawable_height, width, height, pixels, row, supplied_levels);
+    block := renderer_types.block_of(format);
+    row := renderer_types.blocks_across(block, width) * block.bytes;
+    if !pixels.data || pixels.count < row * renderer_types.blocks_across(block, height) {
+        return 0, "Texture data must contain every row of pixels.";
+    }
+    return allocate_texture(window, drawable_width, drawable_height, width, height, pixels, row, supplied_levels, format);
+}
+
+can_show_blocks :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
+                    format: PixelFormat, width: s32, height: s32) -> bool, error: string {
+    NEEDED :: VkFormatFeatureFlags.SAMPLED_IMAGE_BIT | .SAMPLED_IMAGE_FILTER_LINEAR_BIT | .TRANSFER_SRC_BIT | .TRANSFER_DST_BIT;
+    error := prepare_device(window, drawable_width, drawable_height);
+    native := native_format(format);
+    if error || native == .UNDEFINED return false, error;
+    properties: VkFormatProperties;
+    vkGetPhysicalDeviceFormatProperties(renderer.physical, native, *properties);
+    return (properties.optimalTilingFeatures & NEEDED) == NEEDED, "";
 }
 
 fill_reserved_texture :: (id: u64, window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
                           width: s32, height: s32, pixels: [] u8, only_alpha: bool) -> error: string {
-    format := ifx only_alpha then ALPHA_FORMAT else .R8G8B8A8_UNORM;
+    format := ifx only_alpha then PixelFormat.UNCOMPRESSED_GRAYSCALE else .UNCOMPRESSED_R8G8B8A8;
     row := cast(s64) width * (ifx only_alpha then 1 else 4);
     _, error := allocate_texture(window, drawable_width, drawable_height, width, height, pixels, row, format = format, reserved_id = id);
     return error;
@@ -187,7 +202,7 @@ create_cubemap :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height
 create_render_target :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
                          width: s32, height: s32, float := false) -> u64, string {
     if width <= 0 || height <= 0 return 0, "Render target dimensions must be positive.";
-    format := ifx float then FLOAT_FORMAT else .R8G8B8A8_UNORM;
+    format := ifx float then PixelFormat.UNCOMPRESSED_R16G16B16A16 else .UNCOMPRESSED_R8G8B8A8;
     id, error := allocate_texture(window, drawable_width, drawable_height, width, height, .{}, 0, format = format);
     return id, error;
 }
@@ -228,9 +243,9 @@ is_render_target :: inline (id: u64) -> bool {
     return texture != null && texture.framebuffer != null;
 }
 
-is_float_texture :: (id: u64) -> bool {
+texture_format :: (id: u64) -> PixelFormat {
     texture := find_texture(id);
-    return texture != null && texture.format == FLOAT_FORMAT;
+    return ifx texture then texture.pixel_format else .UNCOMPRESSED_R8G8B8A8;
 }
 
 has_only_alpha :: (id: u64) -> bool {
@@ -416,6 +431,7 @@ shutdown :: () -> string {
 #import "Hash_Table";
 #import "Vulkan";
 renderer_types :: #import "mrknlib/renderer_types";
+PixelFormat :: renderer_types.PixelFormat;
 shader_files :: #import "mrknlib/shader_files";
 logging :: #import "mrknlib/logging";
 SDL :: #import "Extensions/SDL3";
@@ -442,6 +458,7 @@ Texture_Image :: struct {
     id, picture_id, queued_id: u64;
     sampling: Sampling;
     format: VkFormat = .R8G8B8A8_UNORM;
+    pixel_format: PixelFormat = .UNCOMPRESSED_R8G8B8A8;
     extent: VkExtent3D;
     using storage: Device_Image;
     drawn_level: VkImageView;
@@ -834,7 +851,10 @@ create_device :: (family: u32, maintenance: string) -> string {
     available: VkPhysicalDeviceFeatures;
     vkGetPhysicalDeviceFeatures(physical, *available);
     wanted := VkPhysicalDeviceFeatures.{samplerAnisotropy = available.samplerAnisotropy, fillModeNonSolid = available.fillModeNonSolid,
-                                                sampleRateShading = available.sampleRateShading};
+                                                sampleRateShading = available.sampleRateShading,
+                                                textureCompressionBC = available.textureCompressionBC,
+                                                textureCompressionETC2 = available.textureCompressionETC2,
+                                                textureCompressionASTC_LDR = available.textureCompressionASTC_LDR};
     device_info: VkDeviceCreateInfo = .{
         sType = .DEVICE_CREATE_INFO, queueCreateInfoCount = 1, pQueueCreateInfos = *queue_info, pEnabledFeatures = *wanted,
         enabledExtensionCount = 2, ppEnabledExtensionNames = extensions.data, pNext = *fences
@@ -2057,12 +2077,13 @@ resource_slot :: (resources: *[..] $Resource) -> *Resource {
 
 allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
                      width: s32, height: s32, pixels: [] u8, pitch: s64, supplied_levels: s32 = 1,
-                     format := VkFormat.R8G8B8A8_UNORM, layers: u32 = 1, reserved_id: u64 = 0) -> u64, string {
+                     format := PixelFormat.UNCOMPRESSED_R8G8B8A8, layers: u32 = 1, reserved_id: u64 = 0) -> u64, string {
     error := prepare_resource(window, drawable_width, drawable_height);
     if error return 0, error;
 
     texture := resource_slot(*renderer.textures);
-    texture.format = format;
+    texture.pixel_format = format;
+    texture.format = native_format(format);
     texture.layers = layers;
     texture.extent = .{xx width, xx height, 1};
     texture.levels = xx supplied_levels;
@@ -2076,7 +2097,7 @@ allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heig
     texture.id = ifx reserved_id then reserved_id else renderer_types.take_ids(ifx pixels.count then 1 else 2);
     texture.picture_id = texture.id;
     texture.initialized = pixels.count != 0;
-    texture.opaque = pixels.count && format != ALPHA_FORMAT && all_opaque(pixels);
+    texture.opaque = pixels.count && all_opaque(pixels, format);
     return texture.id, "";
 }
 
@@ -2106,7 +2127,7 @@ change_in_place :: (texture: *Texture_Image, area: Pixel_Area, pixels: [] u8) ->
     error = copy_levels(texture, .UPLOAD, VkBufferImageCopy.[copy]);
     if !error {
         texture.initialized = true;
-        texture.opaque &= all_opaque(pixels);
+        texture.opaque &= all_opaque(pixels, texture.pixel_format);
     }
     return error;
 }
@@ -2142,12 +2163,13 @@ replace_picture :: (texture: *Texture_Image, pixels: [] u8, supplied_levels: s32
     if error return error;
     id := texture.id;
     extent := texture.extent;
-    format := texture.format;
+    format, pixel_format := texture.format, texture.pixel_format;
     sampling := texture.sampling;
     pitch := cast(s64) extent.width * pixel_bytes(texture);
     renderable := texture.framebuffer != null;
     replacement := resource_slot(*renderer.textures);
     replacement.format = format;
+    replacement.pixel_format = pixel_format;
     replacement.sampling = sampling;
     replacement.extent = extent;
     replacement.levels = ifx mipmaps then mip_level_count(extent.width, extent.height) else xx supplied_levels;
@@ -2170,12 +2192,13 @@ replace_picture :: (texture: *Texture_Image, pixels: [] u8, supplied_levels: s32
     release_resource(previous);
     replacement.id = id;
     replacement.initialized = true;
-    replacement.opaque = !renderable && format != ALPHA_FORMAT && all_opaque(pixels);
+    replacement.opaque = !renderable && all_opaque(pixels, pixel_format);
     return "";
 }
 
 texture_bytes :: (texture: *Texture_Image) -> s64 {
-    return cast(s64) texture.extent.width * texture.extent.height * pixel_bytes(texture);
+    first_level: VkBufferImageCopy;
+    return texture_copies(texture, 1, *first_level);
 }
 
 release_resource :: (resource: *$Resource) -> bool {
@@ -2250,8 +2273,25 @@ passes_of :: (texture: *Texture_Image) -> *Passes {
 }
 
 pixel_bytes :: (texture: *Texture_Image) -> s64 {
-    if texture.format == ALPHA_FORMAT return 1;
-    return ifx texture.format == FLOAT_FORMAT then 8 else 4;
+    return renderer_types.block_of(texture.pixel_format).bytes;
+}
+
+native_format :: (format: PixelFormat) -> VkFormat {
+    if format == {
+        case .UNCOMPRESSED_R8G8B8A8;     return .R8G8B8A8_UNORM;
+        case .UNCOMPRESSED_GRAYSCALE;    return ALPHA_FORMAT;
+        case .UNCOMPRESSED_R16G16B16A16; return FLOAT_FORMAT;
+        case .COMPRESSED_DXT1_RGB;       return .BC1_RGB_UNORM_BLOCK;
+        case .COMPRESSED_DXT1_RGBA;      return .BC1_RGBA_UNORM_BLOCK;
+        case .COMPRESSED_DXT3_RGBA;      return .BC2_UNORM_BLOCK;
+        case .COMPRESSED_DXT5_RGBA;      return .BC3_UNORM_BLOCK;
+        case .COMPRESSED_ETC1_RGB;       #through;
+        case .COMPRESSED_ETC2_RGB;       return .ETC2_R8G8B8_UNORM_BLOCK;
+        case .COMPRESSED_ETC2_EAC_RGBA;  return .ETC2_R8G8B8A8_UNORM_BLOCK;
+        case .COMPRESSED_ASTC_4x4_RGBA;  return .ASTC_4x4_UNORM_BLOCK;
+        case .COMPRESSED_ASTC_8x8_RGBA;  return .ASTC_8x8_UNORM_BLOCK;
+    }
+    return .UNDEFINED;
 }
 
 create_target_depth :: (render_target_id: u64) -> error: string {
@@ -2391,7 +2431,8 @@ transfer_texture :: (texture: *Texture_Image, direction: Transfer, pixels: [] u8
     defer if !pending_count destroy_host_buffer(*staging);
     error := create_host_buffer(*staging, bytes, usage);
     if error return error;
-    if uploading && (supplied_levels > 1 || texture.layers == CUBE_LAYERS) {
+    has_blocks := renderer_types.block_of(texture.pixel_format).edge > 1;
+    if uploading && (supplied_levels > 1 || has_blocks || texture.layers == CUBE_LAYERS) {
         memcpy(staging.mapped, pixels.data, bytes);
     } else if uploading {
         row := cast(s64) texture.extent.width * pixel_bytes(texture);

@@ -274,37 +274,34 @@ check_messages_with_a_window :: () {
     print("PASS messages with a window\n");
 }
 
-compressed_picture :: () -> string {
-    file := talloc_string(128 + 8);
+picture_for_other_cards :: () -> string {
+    PVR_HEADER_BYTES :: 52;
+    file := talloc_string(PVR_HEADER_BYTES + 32);
     memset(file.data, 0, file.count);
-    write :: (file: string, offset: s64, value: $T) { (cast(*T) (file.data + offset)).* = value; }
-    memcpy(file.data, "DDS ".data, 4);
-    write(file, 4, cast(u32) 124);
-    write(file, 12, cast(u32) 4);
-    write(file, 16, cast(u32) 4);
-    write(file, 76, cast(u32) 32);
-    write(file, 80, cast(u32) 4);
-    memcpy(file.data + 84, "DXT1".data, 4);
+    memcpy(file.data, "PVR\x03".data, 4);
+    header := cast(*u32) file.data;
+    header[2] = 2;
+    header[6], header[7] = 8, 8;
     return file;
 }
 
 supply_tile :: (name: string, state: *void) -> data: [] u8, ok: bool {
     if name == {
         case "tile.obj"; return cast([] u8) copy_string(TILE_MODEL), true;
-        case "tile.mtl"; return cast([] u8) copy_string("newmtl tile\nmap_Kd tile.dds\n"), true;
-        case "tile.dds"; return cast([] u8) copy_string(tile_picture), true;
+        case "tile.mtl"; return cast([] u8) copy_string("newmtl tile\nmap_Kd tile.pvr\n"), true;
+        case "tile.pvr"; return cast([] u8) copy_string(tile_picture), true;
     }
     return .[], false;
 }
 
 check_loading :: () {
     using mrknlib;
-    tile_picture = compressed_picture();
+    tile_picture = picture_for_other_cards();
     set_load_file_data_callback(supply_tile);
     defer set_load_file_data_callback(null);
     expect_one_message(.[
         .{"load_texture without a file", () -> string { _, error := load_texture("absent.png"); return error; }},
-        .{"load_texture of compressed pixels", () -> string { _, error := load_texture("tile.dds"); return error; }}
+        .{"load_texture of a picture for other graphics cards", () -> string { _, error := load_texture("tile.pvr"); return error; }}
     ]);
 
     for TraceLogCallback.[receive, receive_and_fail, receive_and_load_tile] {
@@ -313,8 +310,8 @@ check_loading :: () {
         model, error := load_model("tile.obj");
         require(!error, "the model gives the error \"%\"", error);
         unload_model(model);
-        require(received.count == 1 && contains(received[0].text, "is left out. Compressed images cannot become textures"),
-            "a model with a compressed picture gives the messages %", received);
+        require(received.count == 1 && contains(received[0].text, "is left out. This graphics card cannot read the texture"),
+            "a model with a picture for other graphics cards gives the messages %", received);
     }
     set_trace_log_callback(receive);
 

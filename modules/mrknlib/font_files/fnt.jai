@@ -133,7 +133,7 @@ read_pages :: (folder: string, pages: Pages, loaded: *Loaded_Font) -> error: str
         if pictures[page].format != .UNCOMPRESSED_GRAYSCALE only_gray = false;
     }
     for * array_view(pictures, 0, pages.count) {
-        error: string;
+        _, error := image_decompress(it);
         if it.format == .UNCOMPRESSED_GRAYSCALE error = turn_gray_into_alpha(it);
         if !error && !only_gray _, error = image_format(it, .UNCOMPRESSED_R8G8B8A8);
         if error return error;

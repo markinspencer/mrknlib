@@ -163,6 +163,12 @@ fill_pixels :: (image: Image, color: Color) {
     }
 }
 
+allocate_image :: (width: s64, height: s64, format: PixelFormat, mipmaps: s64, size: s64) -> Image, error: string {
+    data, error := allocate_bytes(size);
+    if error return .{}, error;
+    return .{data, to_s32(width), to_s32(height), to_s32(mipmaps), format, context.allocator}, "";
+}
+
 allocate_bytes :: (size: s64) -> [] u8, error: string {
     memory := alloc(size);
     if !memory return .[], "Could not allocate memory for the pixels.";
@@ -185,12 +191,6 @@ picture_size :: (image: Image) -> s64, error: string {
         return 0, "The data is too short for the size, format and mipmaps of the image.";
     }
     return size, "";
-}
-
-allocate_image :: (width: s64, height: s64, format: PixelFormat, mipmaps: s64, size: s64) -> Image, error: string {
-    data, error := allocate_bytes(size);
-    if error return .{}, error;
-    return .{data, to_s32(width), to_s32(height), to_s32(mipmaps), format, context.allocator}, "";
 }
 
 Color_Set :: struct {

@@ -1,15 +1,27 @@
 create_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
-                   width: s32, height: s32, pixels: [] u8, supplied_levels: s32 = 1) -> u64, string {
+                   width: s32, height: s32, pixels: [] u8, supplied_levels: s32 = 1,
+                   format := PixelFormat.UNCOMPRESSED_R8G8B8A8) -> u64, string {
     if width <= 0 || height <= 0 return 0, "Texture dimensions must be positive.";
-    if !pixels.data || pixels.count < cast(s64) width * height * 4 return 0, "Texture data must contain every row of RGBA8 pixels.";
-    id, error := allocate_texture(window, drawable_width, drawable_height, width, height, pixels, supplied_levels);
+    if !pixels.data || pixels.count < level_bytes(format, width, height) return 0, "Texture data must contain every row of pixels.";
+    id, error := allocate_texture(window, drawable_width, drawable_height, width, height, pixels, supplied_levels, format);
     return id, error;
+}
+
+can_show_blocks :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
+                    format: PixelFormat, width: s32, height: s32) -> bool, error: string {
+    error := prepare_resources(window, drawable_width, drawable_height);
+    if error || native_format(format) == .UNKNOWN return false, error;
+    edge := renderer_types.block_of(format).edge;
+    if width % edge == 0 && height % edge == 0 return true, "";
+    options: D3D12_FEATURE_DATA_D3D12_OPTIONS8;
+    hr := ID3D12Device_CheckFeatureSupport(renderer.device, .D3D12_OPTIONS8, *options, size_of(type_of(options)));
+    return hr >= 0 && options.UnalignedBlockTexturesSupported != 0, "";
 }
 
 fill_reserved_texture :: (id: u64, window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
                           width: s32, height: s32, pixels: [] u8, only_alpha: bool) -> error: string {
     _, error := allocate_texture(window, drawable_width, drawable_height, width, height, pixels,
-                                 format = ifx only_alpha then ALPHA_FORMAT else FORMAT, reserved_id = id);
+                                 format = ifx only_alpha then .UNCOMPRESSED_GRAYSCALE else .UNCOMPRESSED_R8G8B8A8, reserved_id = id);
     return error;
 }
 
@@ -22,7 +34,7 @@ create_cubemap :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height
 create_render_target :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32,
                          width: s32, height: s32, float := false) -> u64, string {
     if width <= 0 || height <= 0 return 0, "Render target dimensions must be positive.";
-    format := ifx float then FLOAT_FORMAT else FORMAT;
+    format := ifx float then PixelFormat.UNCOMPRESSED_R16G16B16A16 else .UNCOMPRESSED_R8G8B8A8;
     id, error := allocate_texture(window, drawable_width, drawable_height, width, height, .{}, format = format);
     return id, error;
 }
@@ -61,9 +73,9 @@ is_render_target :: inline (id: u64) -> bool {
     return texture != null && is_drawable(texture);
 }
 
-is_float_texture :: (id: u64) -> bool {
+texture_format :: (id: u64) -> PixelFormat {
     texture := find_texture(id);
-    return texture != null && texture.format == FLOAT_FORMAT;
+    return ifx texture then texture.pixel_format else .UNCOMPRESSED_R8G8B8A8;
 }
 
 has_only_alpha :: (id: u64) -> bool {
@@ -134,7 +146,7 @@ read_texture :: (id: u64, pixels: [] u8) -> bool, string {
     texture := find_texture(id);
     if !texture return false, "Invalid or released texture.";
     if !texture.initialized return false, "The render target has no submitted contents.";
-    if !pixels.data || pixels.count < pixel_bytes(texture) * texture.width * texture.height {
+    if !pixels.data || pixels.count < level_bytes(texture.pixel_format, texture.width, texture.height) {
         return false, "Texture readback buffer is too short.";
     }
     return read_picture(texture, pixels);
@@ -171,7 +183,8 @@ generate_mipmaps :: (id: u64) -> levels: s32, error: string {
 FLOAT_FORMAT :: DXGI_FORMAT.R16G16B16A16_FLOAT;
 ALPHA_FORMAT :: DXGI_FORMAT.R8_UNORM;
 SHOWN_DEPTH :: DXGI_FORMAT.R32_FLOAT;
-WHITE_WITH_ALPHA :: #run white_with_alpha();
+WHITE_WITH_ALPHA :: #run component_mapping(.[ONE, ONE, ONE, 0]);
+WITHOUT_ALPHA :: #run component_mapping(.[0, 1, 2, ONE]);
 CUBE_LAYERS :: 6;
 MOST_PICTURES :: D3D12_REQ_MIP_LEVELS * CUBE_LAYERS;
 
@@ -180,6 +193,7 @@ Texture_Image :: struct {
     width, height: u32;
     levels, layers: u32 = 1;
     format: DXGI_FORMAT = FORMAT;
+    pixel_format: PixelFormat = .UNCOMPRESSED_R8G8B8A8;
     initialized, opaque, has_depth: bool;
     sampling: Sampling;
     image: *ID3D12Resource;
@@ -372,10 +386,12 @@ create_texture_image :: (texture: *Texture_Image, use: Picture_Use) -> string {
 
 #scope_file
 
-white_with_alpha :: () -> u32 {
-    ONE  :: cast(u32) D3D12_SHADER_COMPONENT_MAPPING.FORCE_VALUE_1;
-    BITS :: D3D12_SHADER_COMPONENT_MAPPING_SHIFT;
-    return D3D12_SHADER_COMPONENT_MAPPING_ALWAYS_SET_BIT_AVOIDING_ZEROMEM_MISTAKES | ONE | (ONE << BITS) | (ONE << (2 * BITS));
+ONE :: cast(u32) D3D12_SHADER_COMPONENT_MAPPING.FORCE_VALUE_1;
+
+component_mapping :: (sources: [4] u32) -> u32 {
+    mapping: u32 = D3D12_SHADER_COMPONENT_MAPPING_ALWAYS_SET_BIT_AVOIDING_ZEROMEM_MISTAKES;
+    for sources mapping |= it << cast(u32) (it_index * D3D12_SHADER_COMPONENT_MAPPING_SHIFT);
+    return mapping;
 }
 
 is_drawable :: (texture: *Texture_Image) -> bool {
@@ -383,8 +399,26 @@ is_drawable :: (texture: *Texture_Image) -> bool {
 }
 
 pixel_bytes :: (texture: *Texture_Image) -> s64 {
-    if texture.format == ALPHA_FORMAT return 1;
-    return ifx texture.format == FLOAT_FORMAT then 8 else 4;
+    return renderer_types.block_of(texture.pixel_format).bytes;
+}
+
+level_bytes :: (format: PixelFormat, width: s64, height: s64) -> s64, row: s64 {
+    block := renderer_types.block_of(format);
+    row := renderer_types.blocks_across(block, width) * block.bytes;
+    return row * renderer_types.blocks_across(block, height), row;
+}
+
+native_format :: (format: PixelFormat) -> DXGI_FORMAT {
+    if format == {
+        case .UNCOMPRESSED_R8G8B8A8;     return FORMAT;
+        case .UNCOMPRESSED_GRAYSCALE;    return ALPHA_FORMAT;
+        case .UNCOMPRESSED_R16G16B16A16; return FLOAT_FORMAT;
+        case .COMPRESSED_DXT1_RGB;       #through;
+        case .COMPRESSED_DXT1_RGBA;      return .BC1_UNORM;
+        case .COMPRESSED_DXT3_RGBA;      return .BC2_UNORM;
+        case .COMPRESSED_DXT5_RGBA;      return .BC3_UNORM;
+    }
+    return .UNKNOWN;
 }
 
 packed_levels :: (texture: *Texture_Image, count: u32, pixels: *u8) -> [MOST_PICTURES] Mip_Level, bytes: s64 {
@@ -394,8 +428,9 @@ packed_levels :: (texture: *Texture_Image, count: u32, pixels: *u8) -> [MOST_PIC
     for level: 0..count - 1 {
         for layer: 0..texture.layers - 1 {
             picture := *pictures[layer * count + level];
-            picture.* = .{pixels + bytes, width, height, width * pixel_bytes(texture)};
-            bytes += picture.stride * height;
+            size, row := level_bytes(texture.pixel_format, width, height);
+            picture.* = .{pixels + bytes, width, height, row};
+            bytes += size;
         }
         width = max(1, width >> 1);
         height = max(1, height >> 1);
@@ -456,6 +491,7 @@ bind_texture :: (texture: *Texture_Image, cpu: *D3D12_CPU_DESCRIPTOR_HANDLE, gpu
         Format = texture.format, ViewDimension = .TEXTURE2D, Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING
     };
     if texture.format == ALPHA_FORMAT desc.Shader4ComponentMapping = WHITE_WITH_ALPHA;
+    if texture.pixel_format == .COMPRESSED_DXT1_RGB desc.Shader4ComponentMapping = WITHOUT_ALPHA;
     if texture.layers == CUBE_LAYERS {
         desc.ViewDimension = .TEXTURECUBE;
         desc.TextureCube.MipLevels = texture.levels;
@@ -469,7 +505,7 @@ bind_texture :: (texture: *Texture_Image, cpu: *D3D12_CPU_DESCRIPTOR_HANDLE, gpu
 }
 
 allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_height: s32, width: s32, height: s32,
-                     pixels: [] u8, supplied_levels: s32 = 1, format := FORMAT, layers: u32 = 1, reserved_id: u64 = 0) -> u64, string {
+                     pixels: [] u8, supplied_levels: s32 = 1, format := PixelFormat.UNCOMPRESSED_R8G8B8A8, layers: u32 = 1, reserved_id: u64 = 0) -> u64, string {
     if width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION || height > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION {
         return 0, "The texture dimensions exceed Direct3D 12 device limits.";
     }
@@ -479,7 +515,8 @@ allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heig
     texture := texture_slot();
     texture.width = xx width;
     texture.height = xx height;
-    texture.format = format;
+    texture.pixel_format = format;
+    texture.format = native_format(format);
     texture.layers = layers;
     texture.levels = xx supplied_levels;
     error = create_texture_image(texture, ifx pixels.count then .SHOWN else .DRAWN_INTO);
@@ -495,7 +532,7 @@ allocate_texture :: (window: *SDL.SDL_Window, drawable_width: s32, drawable_heig
     TEXTURE_AND_DEPTH :: 2;
     texture.id = ifx reserved_id then reserved_id else renderer_types.take_ids(ifx pixels.count then 1 else TEXTURE_AND_DEPTH);
     texture.picture_id = texture.id;
-    texture.opaque = pixels.count && format != ALPHA_FORMAT && all_opaque(pixels);
+    texture.opaque = pixels.count && all_opaque(pixels, format);
     texture.initialized = pixels.count != 0;
     return texture.id, "";
 }
@@ -505,7 +542,7 @@ change_in_place :: (texture: *Texture_Image, area: Pixel_Area, pixels: [] u8) ->
     error := transfer_texture(texture, .UPLOAD, .{1, *changed}, xx area.x, xx area.y);
     if error return error;
     texture.initialized = true;
-    texture.opaque &= all_opaque(pixels);
+    texture.opaque &= all_opaque(pixels, texture.pixel_format);
     return "";
 }
 
@@ -550,6 +587,7 @@ replace_picture :: (texture: *Texture_Image, levels: [] Mip_Level) -> string {
     renderable := is_drawable(texture);
     replacement := texture_slot();
     replacement.format = previous.format;
+    replacement.pixel_format = previous.pixel_format;
     replacement.sampling = previous.sampling;
     replacement.width = previous.width;
     replacement.height = previous.height;
@@ -571,12 +609,12 @@ replace_picture :: (texture: *Texture_Image, levels: [] Mip_Level) -> string {
     release_picture(find_texture(previous.id));
     replacement.id = previous.id;
     replacement.initialized = true;
-    replacement.opaque = !renderable && previous.format != ALPHA_FORMAT && all_opaque(levels);
+    replacement.opaque = !renderable && all_opaque(levels, previous.pixel_format);
     return "";
 }
 
-all_opaque :: (levels: [] Mip_Level) -> bool {
-    for levels if !all_opaque(.{it.stride * it.height, it.pixels}) return false;
+all_opaque :: (levels: [] Mip_Level, format: PixelFormat) -> bool {
+    for levels if !all_opaque(.{it.stride * it.height, it.pixels}, format) return false;
     return true;
 }
 
@@ -588,8 +626,9 @@ transfer_texture :: (texture: *Texture_Image, heap: D3D12_HEAP_TYPE, levels: [] 
     desc.Height = xx levels[0].height;
     desc.MipLevels = xx (levels.count / texture.layers);
     layouts: [MOST_PICTURES] D3D12_PLACED_SUBRESOURCE_FOOTPRINT;
+    rows: [MOST_PICTURES] u32;
     size: u64;
-    ID3D12Device_GetCopyableFootprints(renderer.device, *desc, 0, xx levels.count, 0, layouts.data, null, null, *size);
+    ID3D12Device_GetCopyableFootprints(renderer.device, *desc, 0, xx levels.count, 0, layouts.data, rows.data, null, *size);
     if size == 0xffffffffffffffff return "Invalid Direct3D 12 texture layout.";
     buffer, error := create_buffer(size, heap);
     if error return error;
@@ -605,7 +644,7 @@ transfer_texture :: (texture: *Texture_Image, heap: D3D12_HEAP_TYPE, levels: [] 
         for level, index: levels {
             layout := *layouts[index];
             target := mapped + cast(s64) layout.Offset;
-            for row: 0..level.height - 1 memcpy(target + row * layout.Footprint.RowPitch, level.pixels + row * level.stride, level.stride);
+            for row: 0..cast(s64) rows[index] - 1 memcpy(target + row * layout.Footprint.RowPitch, level.pixels + row * level.stride, level.stride);
         }
         ID3D12Resource_Unmap(buffer, 0, null);
     }
@@ -635,7 +674,7 @@ transfer_texture :: (texture: *Texture_Image, heap: D3D12_HEAP_TYPE, levels: [] 
         for level, index: levels {
             layout := *layouts[index];
             source := mapped + cast(s64) layout.Offset;
-            for row: 0..level.height - 1 memcpy(level.pixels + row * level.stride, source + row * layout.Footprint.RowPitch, level.stride);
+            for row: 0..cast(s64) rows[index] - 1 memcpy(level.pixels + row * level.stride, source + row * layout.Footprint.RowPitch, level.stride);
         }
         ID3D12Resource_Unmap(buffer, 0, *empty);
     }
@@ -647,3 +686,4 @@ transfer_texture :: (texture: *Texture_Image, heap: D3D12_HEAP_TYPE, levels: [] 
 #import "dxgi";
 SDL :: #import "Extensions/SDL3";
 renderer_types :: #import "mrknlib/renderer_types";
+PixelFormat :: renderer_types.PixelFormat;

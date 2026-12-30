@@ -70,6 +70,7 @@ gen_texture_mipmaps :: (texture: *Texture2D) -> bool, string {
     if is_target_depth(texture.id) return false, ONLY_DRAWN;
     if !texture_size(texture.id) return false, not_a_flat_texture(texture.id, NOT_LIVE);
     if texture.id == frame.output_id return false, STILL_DRAWN;
+    if !bytes_per_pixel(stored_format(texture.id)) return false, KEEPS_BLOCKS;
     error: string;
     if backend.is_render_target(texture.id) {
         _, _, has_contents := texture_size(texture.id);
@@ -198,22 +199,35 @@ upload_image :: (image: Image) -> Texture2D, string {
     if window.handle == null return .{}, NO_WINDOW;
     valid, error := is_image_valid(image);
     if !valid return .{}, error;
-    source:, copied:, error = with_rgba8_pixels(image);
-    if error return .{}, error;
-    defer if copied unload_image(source);
-
     drawable_width, drawable_height := drawable_size();
     window.stop_renderer = backend.shutdown;
+    keeps_blocks := false;
+    if !bytes_per_pixel(image.format) {
+        keeps_blocks, error = backend.can_show_blocks(window.handle, drawable_width, drawable_height,
+                                                      image.format, image.width, image.height);
+        if error return .{}, error;
+    }
+    source, copied := image, false;
+    if !keeps_blocks {
+        source, copied, error = with_rgba8_pixels(image);
+        if error return .{}, error;
+    }
+    defer if copied unload_image(source);
+
     id: u64;
     id, error = backend.create_texture(window.handle, drawable_width, drawable_height, image.width, image.height,
-                                       source.data, supplied_levels = image.mipmaps);
+                                       source.data, supplied_levels = image.mipmaps, format = source.format);
     if error return .{}, error;
     if image.mipmaps > 1 backend.set_texture_filter(id, .TRILINEAR);
-    return .{id = id, width = image.width, height = image.height, mipmaps = image.mipmaps}, "";
+    return .{id = id, width = image.width, height = image.height, mipmaps = image.mipmaps, format = source.format}, "";
 }
 
 with_rgba8_pixels :: (image: Image) -> Image, copied: bool, error: string {
-    if !bytes_per_pixel(image.format) return .{}, false, "Compressed images cannot become textures yet. Use an uncompressed PixelFormat.";
+    if !bytes_per_pixel(image.format) {
+        unpacked, unknown := unpacked_copy(image);
+        if unknown return .{}, false, tprint("This graphics card cannot read the texture. %", unknown);
+        return unpacked, true, "";
+    }
     if image.format == .UNCOMPRESSED_R8G8B8A8 return image, false, "";
     copy, error := image_copy(image);
     if error return .{}, false, error;
@@ -257,7 +271,9 @@ download_image :: (texture: Texture2D) -> Image, string {
         return image, error;
     }
     format := stored_format(texture.id);
-    image, error := blank_image(width, height, format);
+    size, size_error := get_pixel_data_size(width, height, format);
+    if size_error return .{}, size_error;
+    image, error := allocate_image(width, height, format, 1, size);
     if error return .{}, error;
     ok: bool;
     error = finish_drawings_into(texture.id);
@@ -281,7 +297,7 @@ download_alpha :: (texture_id: u64, size: Atlas_Size) -> Image, string {
 }
 
 stored_format :: (texture_id: u64) -> PixelFormat {
-    return ifx backend.is_float_texture(texture_id) then .UNCOMPRESSED_R16G16B16A16 else .UNCOMPRESSED_R8G8B8A8;
+    return backend.texture_format(texture_id);
 }
 
 setting_error :: (texture: Texture2D) -> string {
@@ -308,6 +324,7 @@ changed_area :: (texture: Texture2D, rec: Rectangle, pixels: [] u8) -> backend.P
     area := backend.Pixel_Area.{cast(s32) rec.x, cast(s32) rec.y, cast(s32) rec.width, cast(s32) rec.height};
     if area.x > width - area.width || area.y > height - area.height return .{}, OUTSIDE;
     format := stored_format(texture.id);
+    if !bytes_per_pixel(format) return .{}, KEEPS_BLOCKS;
     bytes := cast(s64) area.width * area.height * bytes_per_pixel(format);
     if pixels.count >= bytes && (!bytes || pixels.data) return area, "";
     return .{}, ifx format == .UNCOMPRESSED_R16G16B16A16 then "The changed part needs 8 bytes for each pixel." else
@@ -332,6 +349,7 @@ multiply_by_alpha :: (bytes: [] u8, format: PixelFormat) {
 }
 
 STILL_DRAWN :: "Call end_texture_mode() before changing this render texture.";
+KEEPS_BLOCKS :: "This texture keeps its compressed blocks. Call image_decompress() before load_texture_from_image() to change it.";
 OUTSIDE :: "The changed part must lie inside the texture.";
 
 Half_Color :: [4] Half.Float16;

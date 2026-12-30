@@ -7,10 +7,12 @@ MAX_MIP_LEVELS :: 31;
 texture_copies :: (texture: *Texture_Image, levels: u32, copies: *VkBufferImageCopy) -> s64 {
     extent := texture.extent;
     offset: u64;
+    block := renderer_types.block_of(texture.pixel_format);
     for level: 0..levels - 1 {
         copies[level] = .{bufferOffset = offset, imageExtent = extent,
                           imageSubresource = .{aspectMask = .COLOR_BIT, mipLevel = level, layerCount = texture.layers}};
-        bytes := cast(u64) extent.width * extent.height * texture.layers * cast(u64) pixel_bytes(texture);
+        blocks := renderer_types.blocks_across(block, extent.width) * renderer_types.blocks_across(block, extent.height);
+        bytes := cast(u64) (blocks * block.bytes) * texture.layers;
         if bytes > 0x7fffffffffffffff - offset return 0;
         offset += bytes;
         extent.width = max(1, extent.width >> 1);
@@ -49,4 +51,5 @@ build_float_mip_level :: (data: *void, source: VkBufferImageCopy, target: VkBuff
 
 #import "Basic";
 Half :: #import "Float16";
+renderer_types :: #import "mrknlib/renderer_types";
 #import "Vulkan";

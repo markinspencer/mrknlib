@@ -253,8 +253,8 @@ check_rejections :: () {
     reject(texture, error, "width and height");
     texture, error = load_texture_from_image(.{width = 2, height = 1, data = four});
     reject(texture, error, "too short");
-    texture, error = load_texture_from_image(.{width = 4, height = 4, format = .COMPRESSED_DXT1_RGB, data = u8.[0, 0, 0, 0, 0, 0, 0, 0]});
-    reject(texture, error, "Compressed");
+    texture, error = load_texture_from_image(.{width = 4, height = 4, format = .COMPRESSED_DXT1_RGB, data = four});
+    reject(texture, error, "too short");
 }
 
 main :: () {
