@@ -86,7 +86,7 @@ export_image_to_memory :: (image: Image, file_type: string) -> [] u8, error: str
         return raw, "";
     }
     if !array_find(WRITABLE_TYPES, type) return .[], tprint("Cannot write \"%\" files. Use png, bmp, tga, jpg, qoi, pep, ktx or raw.", file_type);
-    if !bytes_per_pixel(image.format) return .[], "Compressed pixels can only be written as ktx files or raw bytes.";
+    if !bytes_per_pixel(image.format) return .[], "Compressed pixels can only be written as ktx files or raw bytes. Call image_decompress() for the other files.";
 
     wanted := ifx type == .PEP then PixelFormat.UNCOMPRESSED_R8G8B8A8 else byte_format(image.format);
     if type == .JPEG && wanted == .UNCOMPRESSED_GRAY_ALPHA wanted = .UNCOMPRESSED_GRAYSCALE;

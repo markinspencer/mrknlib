@@ -182,7 +182,7 @@ allocate_bytes :: (size: s64) -> [] u8, error: string {
 SPAN :: 256;
 LEAST_SET_KEYS :: 64;
 HASH_FACTOR : u64 : 0x9e37_79b9_7f4a_7c15;
-COMPRESSED :: "Compressed pixels can be copied and measured but not filled, read or converted.";
+COMPRESSED :: "Compressed pixels can be copied and measured but not filled, read or converted. Call image_decompress() first.";
 
 picture_size :: (image: Image) -> s64, error: string {
     size, error := get_pixel_data_size(image.width, image.height, image.format, image.mipmaps);

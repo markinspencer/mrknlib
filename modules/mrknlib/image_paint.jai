@@ -293,7 +293,7 @@ LINE_STEPS :: 65536.0;
 LONGEST_STEPPED_LINE :: 32767;
 QUARTER_TURN_TOLERANCE :: 0.000001;
 NOT_FINITE :: "Positions, sizes and angles must be finite numbers.";
-COMPRESSED :: "Compressed pixels cannot be drawn on or used as a source. Decode them first.";
+COMPRESSED :: "Compressed pixels cannot be drawn on or used as a source. Call image_decompress() first.";
 
 Point :: struct {
     x, y: float64;
