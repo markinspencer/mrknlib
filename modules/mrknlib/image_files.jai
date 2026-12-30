@@ -73,17 +73,20 @@ export_image :: (image: Image, file_name: string) -> bool, error: string {
 export_image_to_memory :: (image: Image, file_type: string) -> [] u8, error: string {
     valid, invalid := is_image_valid(image);
     if !valid return .[], invalid;
-    level := image_level(image, 0);
-
     type := type_named(file_type);
+    if type == .KTX {
+        ktx, ktx_error := codecs.encode_ktx(image);
+        return ktx, ktx_error;
+    }
+    level := image_level(image, 0);
     if type == .RAW {
         raw := codecs.allocate_bytes(level.data.count);
         if !raw return .[], codecs.OUT_OF_MEMORY;
         memcpy(raw.data, level.data.data, raw.count);
         return raw, "";
     }
-    if !array_find(WRITABLE_TYPES, type) return .[], tprint("Cannot write \"%\" files. Use png, bmp, tga, jpg, qoi or raw.", file_type);
-    if !bytes_per_pixel(image.format) return .[], "Compressed pixels can only be written as raw bytes.";
+    if !array_find(WRITABLE_TYPES, type) return .[], tprint("Cannot write \"%\" files. Use png, bmp, tga, jpg, qoi, ktx or raw.", file_type);
+    if !bytes_per_pixel(image.format) return .[], "Compressed pixels can only be written as ktx files or raw bytes.";
 
     wanted := byte_format(image.format);
     if type == .JPEG && wanted == .UNCOMPRESSED_GRAY_ALPHA wanted = .UNCOMPRESSED_GRAYSCALE;
@@ -114,6 +117,10 @@ decode_image :: (file_type: string, file_data: [] u8, most_bytes := S64_MAX) -> 
         case .PIC;  return codecs.decode_pic(file_data, most_bytes);
         case .HDR;  return codecs.decode_hdr(file_data, most_bytes);
         case .DDS;  return codecs.decode_dds(file_data, most_bytes);
+        case .KTX;  return codecs.decode_ktx(file_data, most_bytes);
+        case .PKM;  return codecs.decode_pkm(file_data, most_bytes);
+        case .PVR;  return codecs.decode_pvr(file_data, most_bytes);
+        case .ASTC; return codecs.decode_astc(file_data, most_bytes);
     }
     return codecs.decode_tga(file_data, most_bytes);
 }
@@ -146,6 +153,10 @@ File_Type :: enum {
     PIC;
     HDR;
     DDS;
+    KTX;
+    PKM;
+    PVR;
+    ASTC;
     TGA;
     RAW;
 }
@@ -165,12 +176,15 @@ SIGNATURES :: Signature.[
     .{"P2", .PNM}, .{"P3", .PNM}, .{"P5", .PNM}, .{"P6", .PNM},
     .{"GIF87a", .GIF}, .{"GIF89a", .GIF}, .{"8BPS", .PSD}, .{"\x53\x80\xf6\x34", .PIC},
     .{"#?RADIANCE\n", .HDR}, .{"#?RGBE\n", .HDR}, .{"DDS ", .DDS},
+    .{"\xabKTX 11\xbb\r\n\x1a\n", .KTX}, .{"\xabKTX 20\xbb\r\n\x1a\n", .KTX},
+    .{"PKM ", .PKM}, .{"PVR\x03", .PVR}, .{"\x13\xab\xa1\x5c", .ASTC},
 ];
 
 EXTENSIONS :: Extension.[
     .{"png", .PNG}, .{"jpg", .JPEG}, .{"jpeg", .JPEG}, .{"bmp", .BMP}, .{"qoi", .QOI},
     .{"pnm", .PNM}, .{"pgm", .PNM}, .{"ppm", .PNM}, .{"tga", .TGA}, .{"raw", .RAW},
     .{"gif", .GIF}, .{"psd", .PSD}, .{"pic", .PIC}, .{"hdr", .HDR}, .{"dds", .DDS},
+    .{"ktx", .KTX}, .{"pkm", .PKM}, .{"pvr", .PVR}, .{"astc", .ASTC},
 ];
 
 WRITABLE_TYPES :: File_Type.[.PNG, .BMP, .TGA, .JPEG, .QOI];

@@ -18,3 +18,8 @@ put_little16 :: (bytes: [] u8, at: s64, value: s64) {
     bytes[at] = cast,trunc(u8) value;
     bytes[at + 1] = cast,trunc(u8) (value >> 8);
 }
+
+put_little32 :: (bytes: [] u8, at: s64, value: s64) {
+    put_little16(bytes, at, value);
+    put_little16(bytes, at + 2, value >> 16);
+}

@@ -1,30 +1,20 @@
 decode_dds :: (bytes: [] u8, most_bytes: s64) -> Image, error: string, decoded_bytes: s64 = 0 {
-    if bytes.count < DDS_HEADER_SIZE return .{}, DDS_CUT_SHORT;
+    if bytes.count < DDS_HEADER_SIZE return .{}, cut_short("DDS");
     if little32(bytes, 4) != 124 || little32(bytes, 76) != 32 return .{}, "The DDS data has an unknown header.";
     if little32(bytes, 112) & DDS_VOLUME return .{}, "DDS volume textures are not supported.";
 
     layout, unknown := read_dds_layout(bytes);
     if unknown return .{}, unknown;
-    height, width := little32(bytes, 12), little32(bytes, 16);
-    levels := max(little32(bytes, 28), 1);
-    if max(width, height, levels) > MOST_DDS_EDGE return .{}, "The DDS data has an impossible size.";
-    size, size_error := get_pixel_data_size(xx width, xx height, layout.format, xx levels);
-    if size_error return .{}, size_error;
-    if bytes.count - DDS_HEADER_SIZE < size return .{}, DDS_CUT_SHORT;
-    if size > most_bytes return .{}, TOO_MANY_BYTES, size;
-
-    pixels := allocate_bytes(size);
-    if !pixels return .{}, OUT_OF_MEMORY;
-    memcpy(pixels.data, bytes.data + DDS_HEADER_SIZE, size);
-    rearrange_dds_pixels(pixels, layout);
-    return .{
-        width = xx width,
-        height = xx height,
-        format = layout.format,
-        mipmaps = xx levels,
-        data = pixels,
-        allocator = context.allocator
-    }, "", size;
+    stored := Stored_Levels.{
+        width = little32(bytes, 16),
+        height = little32(bytes, 12),
+        levels = max(little32(bytes, 28), 1),
+        format = layout.format
+    };
+    image, error, size := copy_levels("DDS", stored, array_view(bytes, DDS_HEADER_SIZE), most_bytes);
+    if error return .{}, error, size;
+    rearrange_dds_pixels(image.data, layout);
+    return image, "", size;
 }
 
 #scope_file
@@ -37,8 +27,6 @@ DDS_HAS_ALPHA :: 0x1;
 DDS_HAS_CODE :: 0x4;
 DDS_HAS_COLOR :: 0x40;
 DDS_VOLUME :: 0x200000;
-MOST_DDS_EDGE :: 0x7fff_ffff;
-DDS_CUT_SHORT :: "The DDS data is cut short.";
 
 Dds_Masks :: struct {
     bits: s64;
