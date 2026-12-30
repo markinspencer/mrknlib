@@ -93,6 +93,52 @@ The number counts for every font and for all calls that follow, until you set an
 one. Measuring and [text in images](image-painting.md#write-text) use it too. With 0
 the lines touch, and a negative number moves them into each other.
 
+## Break a text into lines
+
+No call breaks a long text by itself, as in raylib. Measure the words and put a line
+break where the next one no longer fits.
+
+```jai
+#import "Basic";
+#import "mrknlib";
+
+wrap_text :: (font: Font, text: string, font_size: float32, spacing: float32, width: float32) -> string {
+    lines: [..] string;
+    lines.allocator = temp;
+    line := "";
+    for word: text_split(text, #char " ") {
+        longer := ifx line then tprint("% %", line, word) else word;
+        if line && measure_text(font, longer, font_size, spacing).x > width {
+            array_add(*lines, line);
+            line = word;
+        } else {
+            line = longer;
+        }
+    }
+    array_add(*lines, line);
+    return text_join(lines, "\n");
+}
+
+main :: () {
+    init_window(800, 450, "Lines");
+    defer close_window();
+    set_target_fps(60);
+
+    STORY :: "The keeper climbs the stairs every evening and lights the lamp for the ships that pass in the dark.";
+    while !window_should_close() {
+        begin_drawing();
+        clear_background(RAYWHITE);
+        draw_rectangle_lines(20, 20, 300, 200, GRAY);
+        draw_text(get_font_default(), wrap_text(get_font_default(), STORY, 20, 2, 280), .{30, 30}, 20, 2, DARKBLUE);
+        end_drawing();
+        reset_temporary_storage();
+    }
+}
+```
+
+A word that is wider than `width` gets a line of its own and sticks out. The result is in
+temporary storage. Use `copy_string` to keep it if the text stays the same.
+
 ## Single characters
 
 `load_codepoints` turns a text into [a list of characters](strings.md#characters).

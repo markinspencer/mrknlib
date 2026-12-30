@@ -5,7 +5,6 @@ same answer for one whole pass of your loop.
 
 ```jai
 #import "Basic";
-#import "Unicode";
 #import "mrknlib";
 
 main :: () {
@@ -13,30 +12,39 @@ main :: () {
     defer close_window();
     set_target_fps(60);
 
-    letters: [..] u32;
+    typed: [..] u8;
+    defer array_free(typed);
     while !window_should_close() {
-        code := get_char_pressed();
-        while code {
-            array_add(*letters, code);
-            code = get_char_pressed();
+        letter := get_char_pressed();
+        while letter {
+            for codepoint_to_utf8(xx letter) array_add(*typed, it);
+            letter = get_char_pressed();
         }
+        name := string.{typed.count, typed.data};
         erase := is_key_pressed(.BACKSPACE) || is_key_pressed_repeat(.BACKSPACE);
-        if erase && letters.count letters.count -= 1;
-
-        name := "";
-        for letters name = tprint("%1%2", name, character_utf32_to_utf8(it,, temp));
+        if erase {
+            _, size := get_codepoint_previous(name, name.count);
+            name.count -= size;
+            typed.count = name.count;
+        }
         color := ifx is_mouse_button_down(.LEFT) then RED else BLUE;
 
         begin_drawing();
         clear_background(RAYWHITE);
         draw_text("Type your name", 20, 20, 20, DARKGRAY);
         draw_text(name, 20, 60, 40, MAROON);
+        draw_rectangle(24 + measure_text(name, 40), 60, 3, 40, GRAY);
         draw_circle(get_mouse_position(), 10, color);
         end_drawing();
         reset_temporary_storage();
     }
 }
 ```
+
+The name is kept as UTF-8, so a letter can have more than one byte.
+[`get_codepoint_previous`](strings.md#characters) says how many bytes the last letter
+has. The bar behind the name is the cursor. The built-in font has the letters of Western
+Europe. [Load a font](fonts.md#choose-the-characters) for others.
 
 [Frame loops](frames.md) · [Host events](events.md) · [Gamepads](gamepads.md) ·
 [Touch and gestures](gestures.md)

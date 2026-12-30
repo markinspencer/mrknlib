@@ -135,6 +135,14 @@ Presentation fences require Vulkan 1.1 or later,
 The renderer keeps its image records in the default allocator for the
 lifetime of each swapchain.
 
+To have the Vulkan SDK check the calls, set these two variables in the same PowerShell
+window before launch. The program prints what the check finds.
+
+```powershell
+$env:VK_ADD_LAYER_PATH = "$env:VULKAN_SDK\Bin"
+$env:VK_INSTANCE_LAYERS = 'VK_LAYER_KHRONOS_validation'
+```
+
 See the [Vulkan clear checks](../../verification/scenarios/clear.md) for
 setup, pixel checks and surface failure recovery.
 

@@ -14,7 +14,8 @@ when it fails, what you free and which raylib function it covers.
 You need the [compiler, MSVC and the Vulkan SDK](../../README.md#dependencies-and-downloads)
 once. Add the folder of `jaic.exe` to `Path` in the environment variables of Windows and save
 the folder of the Vulkan SDK there as `VULKAN_SDK`. Then every new window knows them, and every
-program takes four steps.
+program takes four steps. You can skip the SDL package and the copy of `vulkan.lib` in that
+setup. Only programs that you build with `jaic` itself need them.
 
 **1.** Make a new folder and save this as `main.jai` in it.
 
@@ -316,7 +317,7 @@ draw_texture(player, 40, 60);
 | --- | --- |
 | `load_texture(file_name)` | Loads a PNG, JPEG, BMP, GIF, TGA, QOI or another [supported file](images.md). |
 | `draw_texture(texture, x, y, tint)` | Draws the texture. `tint` is `WHITE` if you leave it out. |
-| `draw_texture(texture, position, rotation, scale, tint)` | Turned and scaled. |
+| `draw_texture(texture, position, rotation, scale, tint)` | Scaled and turned around its top left corner, which stays at `position`. |
 | `draw_texture(texture, source, position, tint)` | One part of it, such as a frame of an animation. |
 | `draw_texture(texture, source, dest, origin, rotation, tint)` | A part, stretched to `dest` and turned around `origin`. A negative width or height in `source` mirrors it. |
 | `unload_texture(texture)` | Frees it. |
