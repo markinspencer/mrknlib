@@ -56,6 +56,11 @@ FREETYPE_SCALE :: 64 * 65536;
 SDF_SPREAD :: 2;
 SDF_PADDING :: 4;
 BITMAP_THRESHOLD :: 80;
+GLYF : ft.FT_ULong : 0x676c7966;
+CFF  : ft.FT_ULong : 0x43464620;
+CFF2 : ft.FT_ULong : 0x43464632;
+HMTX : ft.FT_ULong : 0x686d7478;
+BYTES_OF_A_WIDTH :: 4;
 SPACES :: s32.[0x20, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a,
                0x202f, 0x205f, 0x3000];
 OUTLINE_FLAGS :: ft.FT_LOAD_NO_HINTING | ft.FT_LOAD_NO_AUTOHINT | ft.FT_LOAD_NO_BITMAP |
@@ -87,6 +92,7 @@ set_size :: (using drawing: *Drawing) -> first_baseline: s32, error: string {
     if ft.FT_Select_Charmap(native, .UNICODE) return 0, "Expected a Unicode character map.";
     lines := cast(*ft.TT_HoriHeader) ft.FT_Get_Sfnt_Table(native, .HHEA);
     if !lines || lines.Ascender <= 0 || lines.Descender > 0 return 0, "Expected a horizontal header with an ascent and a descent.";
+    if table_bytes(native, HMTX) < cast(s64) lines.number_Of_HMetrics * BYTES_OF_A_WIDTH return 0, "The file ends before the widths of its characters.";
 
     font_scale = cast(float32) size / (cast(float32) lines.Ascender - cast(float32) lines.Descender);
     shift = ifx type != .SDF && size <= SHARPER_UP_TO then 2 else 0;
@@ -99,12 +105,12 @@ set_size :: (using drawing: *Drawing) -> first_baseline: s32, error: string {
 }
 
 has_outline_table :: (native: ft.FT_Face) -> bool {
-    TABLES :: ft.FT_ULong.[0x676c7966, 0x43464620, 0x43464632];
-    for TABLES {
-        bytes: ft.FT_ULong;
-        if !ft.FT_Load_Sfnt_Table(native, it, 0, null, *bytes) && bytes return true;
-    }
-    return false;
+    return table_bytes(native, GLYF) || table_bytes(native, CFF) || table_bytes(native, CFF2);
+}
+
+table_bytes :: (native: ft.FT_Face, tag: ft.FT_ULong) -> s64 {
+    bytes: ft.FT_ULong;
+    return ifx ft.FT_Load_Sfnt_Table(native, tag, 0, null, *bytes) then 0 else cast(s64) bytes;
 }
 
 wanted_characters :: (native: ft.FT_Face, codepoints: [] s32) -> [..] Character, error: string {

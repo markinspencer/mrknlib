@@ -31,6 +31,7 @@ those of SDL, which reads the file. FreeType's own memory is not counted.
 | A BDF file of 32 MiB and 1 byte | An error that names 32 MiB |
 | `NotoSans-Regular.ttf` | Loads |
 | That file cut at 63 lengths | An error, or the same width as the whole file. Observed 58 errors. The other cuts lose only tables that the text does not need. |
+| That file with its table of widths at the end, whole and without its last 1, 100 and 5,000 bytes | The same width, then errors about the widths |
 | That file with a quarter of its outlines overwritten | An error about an outline |
 | `NotoSans-Regular.ttf` filled up to 64 MiB and 1 byte | An error that names 64 MiB |
 | An empty file, and text as a font | An error with the allowed size, or that it is no TrueType font |

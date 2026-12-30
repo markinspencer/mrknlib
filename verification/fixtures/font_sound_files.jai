@@ -192,6 +192,18 @@ with_group_above_unicode :: (font: string) -> string {
     return result;
 }
 
+with_widths_at_the_end :: (font: string) -> string {
+    record := table_record(font, "hmtx");
+    from, size := get_big_endian(font, record + 8, 4), get_big_endian(font, record + 12, 4);
+    start := align_forward(font.count, 4);
+    result := alloc_string(start + size);
+    memset(result.data, 0, result.count);
+    memcpy(result.data, font.data, font.count);
+    memcpy(result.data + start, font.data + from, size);
+    put_big_endian(result, record + 8, start, 4);
+    return result;
+}
+
 check_outline_fonts :: () {
     whole := read(OUTLINE_FONT_FILE);
     defer free(whole);
@@ -207,6 +219,13 @@ check_outline_fonts :: () {
     broken := with_broken_outlines(whole);
     defer free(broken);
     expect_refused_font("a TrueType file with broken outlines", broken, "outline");
+    late_widths := with_widths_at_the_end(whole);
+    defer free(late_widths);
+    late_width, late_error := loaded_width("a TrueType file with the widths at its end", late_widths, 18);
+    require(!late_error && late_width == expected, "a TrueType file with the widths at its end is % wide: %", late_width, late_error);
+    for int.[1, 100, 5000] {
+        expect_refused_font(tprint("a TrueType file without its last % bytes", it), slice(late_widths, 0, late_widths.count - it), "widths");
+    }
     CUTS :: 64;
     refused := 0;
     for 1..CUTS - 1 {
