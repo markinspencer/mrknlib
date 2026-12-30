@@ -4,11 +4,12 @@ Everything that is left of raylib 6.2 on Windows.
 [Interface for text](API-Text.md) · [Interface for audio](API-Audio.md) · [Feature tracker](Parity.md) · [Roadmap](Roadmap.md)
 
 **The maintainer authorized all three releases on 2026-12-29**, one after the other, without a stop between them. The review of R8 also compares the speed with raylib.
-Tags still need an approval of their own.
+Tags still need an approval of their own. R5 and R7 are finished.
 
 ## Goal
 
-A program for raylib 6.2 on Windows finds a call for each function it uses. 108 of 765 functions have none yet. Most of them belong to text and audio.
+A program for raylib 6.2 on Windows finds a call for each function it uses. When the plan began, 108 of 765 functions had none. Most of them belonged to text and audio.
+Since #141 each function has a counterpart. What is left are file formats, compressed textures and the full review.
 
 ## Not part of this
 

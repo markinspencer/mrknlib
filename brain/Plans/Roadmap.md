@@ -109,7 +109,7 @@ The calls for [2D work](Release-3-4.md#how-the-lock-works) and for [3D](#the-pat
 
 ## How work moves between releases
 
-1. Start only the release the user authorizes. R3, R4, R6 and the [performance work](#performance-after-3d) are finished, and [R5, R7 and R8](Release-5-8.md) are authorized. Phase numbers stay with their issues. Turn a release into tickets before starting it.
+1. Start only the release the user authorizes. R3 to R7 and the [performance work](#performance-after-3d) are finished, and [R8](Release-5-8.md) is authorized. Phase numbers stay with their issues. Turn a release into tickets before starting it.
 2. Select the rows whose target is that release, including rows on other pages. For example, R5 also owns text drawn into images. Include [supporting values and formats](Parity/Support.md). Keep partial steps in earlier releases explicit.
 3. Consult the [Jai reuse audit](Parity/Jai.md) for each behavior. Follow the [official toolchain policy](Specification.md#official-jai-and-the-temporary-compiler). Write the smallest public caller for each behavior. Capture a reference result and a useful failure. Add only the implementation and documentation needed to pass the checks. Keep ordinary examples free of instrumentation.
 4. Use the [Vulkan release checklist](../../verification/scenarios/release-2.md) for R2. R2b uses the [full Windows checklist](../../verification/scenarios/windows.md) on both renderers. R3 and R4 use the [checks of their plan](Release-3-4.md#full-checks-per-ticket). Run the affected checks for every release. Require a fresh review of the combined result. Record the revision, examples, observations and limits with the tracker evidence. Reopen stale results.

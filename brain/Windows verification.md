@@ -83,3 +83,10 @@ On 2026-12-29 the Vulkan layer 1.4.370.0 reported `SYNC-HAZARD-READ-AFTER-PRESEN
 and 4 it gave ten messages each, both on `main` and on the candidate, and all pictures were equal. The message names a vertex
 buffer as written by `vkQueuePresentKHR`, which only touches the pictures of the window. It is probably false, but this is not proven.
 Count such messages on both revisions before blaming a change.
+
+## Set SDL hints before each start
+
+`SDL_Quit` forgets the hints that a program set with `SDL_SetHint`, and `close_audio_device` calls it if no window is open. On 2026-12-29 `audio_threads` chose the silent output once and
+then closed and opened the sound 1000 times. From the second opening on it used the real speakers, although its scenario promised silence. A review found it
+by printing `SDL_GetCurrentAudioDriver()` after each opening: `dummy`, `wasapi`, `wasapi`. Set the hint before each opening and check the
+driver that SDL chose.

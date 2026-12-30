@@ -112,3 +112,11 @@ Next, try `inline` on the changed procedure. On 2026-12-29 a change in `text_cor
 per frame slower on Vulkan. The same code with only `inline` added was about 0.08 ms faster than before the change. Six runs of
 one variant lay within 0.03 to 0.07 ms. The cost of the new calculation alone was not measured. Build this variant before you
 take a calculation out.
+
+## Measure the optimized builds that keep their checks
+
+On 2026-12-29 a faster sound filter took half the time with `-o` and passed all checks. With `-od`, `-O1`, `-O2` and `-O3` it took 1.2 to
+2.2 times as long as the code before it, because these builds count as `.RELEASE` but keep runtime checks. 200 stereo sounds at pitch 1.5
+needed 14.3 ms with `-od` instead of 7.2 ms, and a sound block lasts 11.6 ms. When you make a hot loop faster, above all with vector code, time it
+with `-od`, `-O2` and the default build too. Code that is only faster without the checks can ask
+`Compiler.get_build_options()` for `array_bounds_check` and `null_pointer_check`, as `modules/mrknlib/resampler/filter.jai` does.
