@@ -83,7 +83,8 @@ PROBES = {
 }
 ALIGNMENT = {"d3d12": (256, 512), "vulkan": (4, 4)}
 ALL_REMAINING = 4294967295
-TEXEL_BYTES = {"R8_UNORM": 1, "D16_UNORM": 2}
+FONT = "TEXTURE2D 128x128", 1
+TEXEL_BYTES = {"R8_UNORM": 1, "R8G8B8A8_UNORM": 4, "D16_UNORM": 2, "D32_FLOAT": 4, "D32_SFLOAT": 4}
 FILTERS = "magFilter", "minFilter"
 SAMPLER = {
     "addressModeU": "VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE", "addressModeV": "VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE",
@@ -245,7 +246,9 @@ class Filtering(Trace):
         serial, details, _ = self.resource(handle)
         width, height = map(int, details.split()[1].split("x"))
         extents = [(max(1, width >> level), max(1, height >> level)) for level in range(int(levels))]
-        texel_bytes = TEXEL_BYTES.get(texel_format.removeprefix("VK_FORMAT_"), 4)
+        texel_format = texel_format.removeprefix("VK_FORMAT_")
+        require(texel_format in TEXEL_BYTES, f"{details} has the unexpected format {texel_format}")
+        texel_bytes = TEXEL_BYTES[texel_format]
         held = texel_bytes * sum(columns * rows for columns, rows in extents)
         require(int(allocated) >= held, f"{details} holds {held} texel bytes in an image of {allocated} bytes")
         self.mips[serial] = Storage(extents, texel_bytes, int(allocated))
@@ -297,7 +300,7 @@ class Filtering(Trace):
 
     def identify(self, details, levels, staging, texel_bytes, allocated):
         contents = tuple((width, height, texels) for _, width, height, _, texels in levels)
-        name = f"font x{len(levels)}" if texel_bytes == 1 else self.known.get(contents)
+        name = f"font x{len(levels)}" if (details, texel_bytes) == FONT else self.known.get(contents)
         require(name, f"the {len(levels)} levels of {details} hold unexpected texels")
         placed, size = place([level[:2] for level in contents], texel_bytes, *self.alignment)
         aligned = all(self.same_texels(level[:4], wanted, texel_bytes) for level, wanted in zip(levels, placed))

@@ -323,8 +323,8 @@ On both renderers the trace leaves these questions open.
   reads, image and view formats beyond the size of a texel, and whether the
   target was drawn before it was read.
 - The texels of the font. The Python reduction covers only the mesh textures.
-  The check knows the font as the only upload with one byte per texel and still
-  requires its one level, its staging layout and the text draw that reads it.
+  The check knows the font as the only upload of 128 by 128 texels with one byte each
+  and still requires its one level, its staging layout and the text draw that reads it.
   The captures here sample only the edge of one glyph, and the
   [default font check](default-font.md) compares two whole glyphs.
 

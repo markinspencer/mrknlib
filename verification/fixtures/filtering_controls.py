@@ -23,7 +23,7 @@ SOURCES = {"checker": (FIRST, 1), "target": (FIRST, 7), "font": (FIRST, TEXT_DRA
 IMAGE, STAGED, STAGING = "TEXTURE2D 64x64", 16384, r"BUFFER \d+x1"
 TEXELS = 4 * sum(4 ** level for level in range(7))
 NEAREST_MODE, LINEAR_MODE = "VK_SAMPLER_MIPMAP_MODE_NEAREST", "VK_SAMPLER_MIPMAP_MODE_LINEAR"
-STATIC, CHECKER, ODD, ONE = ("64x64", 1), ("64x64", 7), ("5x3", 3), ("1x1", 1)
+STATIC, CHECKER, ODD, ONE, FONT = ("64x64", 1), ("64x64", 7), ("5x3", 3), ("1x1", 1), ("128x128", 1)
 WRITTEN = {"offset": 2, "height": 4, "pitch": 5, "digest": 6}
 
 
@@ -124,6 +124,10 @@ class Log:
     def create_while_rejecting(self):
         end = self.index("END rejected uploads")
         self.move(end, self.index(self.CREATED, end) + 1)
+
+    def halve_font(self):
+        self.write_and_copy_level(0, "height", 64, FONT)
+        self.resize_image(FONT, "128x64")
 
     def drop_result(self):
         self.entries = [entry for entry in self.entries if not entry.startswith("PASS ")]
@@ -626,20 +630,20 @@ class Vulkan(Log):
         device = field(self.entries[self.last_waits()[0]], "device")
         self.replace_waits(f"vkDeviceWaitIdle(device) returns VkResult VK_SUCCESS (0):\n    device: VkDevice = {device}\n")
 
-    def set_region(self, command, regions, region, fields):
-        copy = self.call(command, regionCount=regions)
+    def set_region(self, command, regions, region, fields, after=0):
+        copy = self.call(command, after, regionCount=regions)
         for key, value in fields.items():
             self.write(copy, rf"^\s+pRegions\[{region}\]:(?s:.*?)^\s+{key}:.* = ", value)
 
-    def set_level(self, level, levels=7, **fields):
-        self.set_region("vkCmdCopyBufferToImage", levels, level, fields)
+    def set_level(self, level, levels=7, after=0, **fields):
+        self.set_region("vkCmdCopyBufferToImage", levels, level, fields, after)
 
     def set_readback(self, **fields):
         self.set_region("vkCmdCopyImageToBuffer", 1, 0, fields)
 
     def copy_level(self, level, key, value, image=CHECKER):
         name, unit = {"offset": ("bufferOffset", 1), "height": ("height", 1), "pitch": ("bufferRowLength", 4)}[key]
-        self.set_level(level, image[1], **{name: value // unit})
+        self.set_level(level, image[1], self.created(*image), **{name: value // unit})
 
     def drop_last_copy(self):
         copy = self.call("vkCmdCopyBufferToImage", regionCount=7)
@@ -999,7 +1003,10 @@ BROKEN = [
        misfit(f"TEXTURE2D {extent}", 0, image[0]))
       for image, extent in ((ONE, "2x1"), (ONE, "1x2"), (ODD, "3x5"), (ODD, "5x4"), (STATIC, "64x32"), (CHECKER, "65x64"))),
     ("mesh texture stored with one byte per texel", lambda log: log.set_image_format(STATIC, "R8_UNORM"),
-     f"(?:{miscopied(IMAGE, 0, 0, 64, 64, 64)}|{misplaced('font x1')})"),
+     f"(?:{miscopied(IMAGE, 0, 0, 64, 64, 64)}|{misplaced('checker x1')})"),
+    ("mesh texture stored with two bytes per texel", lambda log: log.set_image_format(STATIC, "R8G8_UNORM"),
+     f"{IMAGE} has the unexpected format R8G8_UNORM"),
+    ("font image without its lower half", lambda log: log.halve_font(), "the 1 levels of TEXTURE2D 128x64 hold unexpected texels"),
     ("level 1 written and copied without its last row", lambda log: log.write_and_copy_level(1, "height", 31), misfit(IMAGE, 1, "32x31")),
     ("image and view without the last level", lambda log: log.remove_last_level(), rf"{IMAGE} received \[.*\], but \[.*\] was written"),
     ("last level never copied", lambda log: log.drop_last_copy(), r"an execution fills 6 of the 7 levels \[.*\]"),
