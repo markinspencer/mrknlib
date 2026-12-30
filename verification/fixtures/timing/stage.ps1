@@ -22,8 +22,7 @@ function Update-Source($path, [regex]$anchor, $replacement) {
 $inputs = @(
     'modules',
     'shaders',
-    'tools/build-project.ps1',
-    'tools/build-shaders.ps1',
+    'tools',
     'examples/external/timing',
     'verification/fixtures/capture',
     'verification/fixtures/renderer_check.jai',
