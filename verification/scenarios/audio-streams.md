@@ -125,39 +125,58 @@ The filters differ because raylib's is simpler. For 44,100 to 48,000 Hz:
 
 ## Speed
 
-For the stereo filter, build `resampler.jai` and `mixer.jai` with `-o` as well as the default settings.
+Build `resampler.jai` and `mixer.jai` with `-o` as well as the default settings.
 The [channel check](waves.md#changing-the-rate-of-a-stream) compares each side with the same samples in mono.
 The default build and the ends of a sound use the scalar filter.
 
-For [#146](https://github.com/markinspencer/mrknlib/issues/146), mix a 441 Hz tone in stereo at 44,100 Hz
-output in blocks of 512 frames. Play one sound and its aliases. Divide the amplitude of 0.4 by
-the number of voices and set the right sample to half the left with the opposite sign. Time the mixer alone.
-Skip four blocks and take the median of the next 32. Check the peak, the stereo levels and the number of
-crossings through zero. Alternate the builds for eight runs each.
+For [#146](https://github.com/markinspencer/mrknlib/issues/146), mix a 441 Hz tone in blocks of 512 frames.
+Play one sound and its aliases. Divide the amplitude of 0.4 by the number of voices. In stereo, set the
+right sample to half the left with the opposite sign. In mono, check that both speakers agree.
+Time the mixer alone. Record the first block separately. Skip four blocks and take the median of the
+next 32. Check the peak, the stereo levels and the number of crossings through zero. Reverse the order
+of the builds on alternate runs.
 
-These are the median block times and ranges in milliseconds on 2026-12-29 with `-o` and raylib 6.2 in release mode.
-One block lasts 11.61 ms. The earlier build was `59a7f1af`. The [guide](../../modules/mrknlib/audio-streams.md#how-many-sounds-can-play)
-also lists the medians of five runs without `-o`.
+The table gives the median and range of eight runs in milliseconds on 2026-12-29 with `-o` and raylib 6.2
+in release mode. The earlier build was `59a7f1af`. Rates are in Hz. Output is 44,100 Hz unless marked otherwise.
+The [guide](../../modules/mrknlib/audio-streams.md#how-many-sounds-can-play) also gives five-run medians without `-o`.
 
-| Stereo sounds | Earlier | Now | raylib |
+| Sounds and rate | Earlier | Now | raylib |
 | --- | ---: | ---: | ---: |
-| 64 at 44,100 Hz | 0.034 (0.034 to 0.035) | 0.035 (0.034 to 0.036) | 0.240 (0.238 to 0.244) |
-| 64 at 22,050 Hz | 1.458 (1.447 to 1.497) | 0.368 (0.364 to 0.397) | 0.240 (0.239 to 0.244) |
-| 64 at 40,000 Hz | 1.529 (1.503 to 1.603) | 0.797 (0.781 to 0.889) | 0.242 (0.238 to 0.246) |
-| 64 at 48,000 Hz | 1.760 (1.730 to 1.980) | 1.066 (0.945 to 1.145) | 0.240 (0.238 to 0.243) |
-| 64 at 44,100 Hz, pitch 1.5 | 1.923 (1.908 to 2.881) | 0.801 (0.782 to 0.823) | 0.584 (0.578 to 0.615) |
-| 400 at 44,100 Hz, pitch 1.5 | 12.161 (12.128 to 12.292) | 5.149 (5.129 to 5.477) | 3.665 (3.634 to 3.689) |
+| 64 stereo, 44,100 | 0.034 (0.034 to 0.035) | 0.034 (0.034 to 0.035) | 0.238 (0.237 to 0.242) |
+| 64 mono, 22,050 | 1.011 (1.003 to 1.024) | 0.260 (0.258 to 0.261) | 0.240 (0.237 to 0.242) |
+| 64 stereo, 22,050 | 1.440 (1.429 to 1.556) | 0.366 (0.365 to 0.373) | 0.239 (0.237 to 0.243) |
+| 64 mono, 44,100 to 48,000 | 1.057 (1.053 to 1.092) | 0.349 (0.347 to 0.354) | 0.239 (0.238 to 0.243) |
+| 64 stereo, 44,100 to 48,000 | 1.501 (1.496 to 1.514) | 0.449 (0.445 to 0.455) | 0.239 (0.237 to 0.241) |
+| 64 mono, 48,000 | 1.317 (1.216 to 1.364) | 0.395 (0.391 to 0.411) | 0.239 (0.238 to 0.241) |
+| 64 stereo, 48,000 | 1.740 (1.620 to 1.766) | 0.515 (0.510 to 0.545) | 0.240 (0.238 to 0.243) |
+| 64 mono, 40,000 | 1.064 (1.058 to 1.087) | 0.653 (0.649 to 0.688) | 0.238 (0.237 to 0.240) |
+| 64 stereo, 40,000 | 1.519 (1.499 to 1.560) | 0.730 (0.725 to 0.756) | 0.239 (0.238 to 0.241) |
+| 64 mono, 44,100 at pitch 1.5 | 1.370 (1.360 to 1.398) | 0.545 (0.542 to 0.570) | 0.581 (0.577 to 0.587) |
+| 64 stereo, 44,100 at pitch 1.5 | 1.918 (1.895 to 1.930) | 0.813 (0.808 to 0.843) | 0.579 (0.575 to 0.583) |
+| 400 stereo, 44,100 at pitch 1.5 | 12.121 (12.033 to 12.159) | 5.239 (5.140 to 5.354) | 3.637 (3.605 to 3.670) |
 
-At pitch 1.5 with 400 sounds, all eight medians stayed below half a block. Individual blocks took
-up to 11.29 ms, with 95 percent at or below 5.99 ms.
+For 400 sounds at pitch 1.5 all eight medians stayed below half a block (5.80 ms). The slowest measured
+block took 5.61 ms and 95 percent took at most 5.45 ms. The first block took 14.79 to 15.73 ms.
+Starting that many pitched sounds together can miss the 11.61 ms deadline.
 
-Compare the samples of every block with the earlier build, including the four warm-up blocks.
-In 368,640 samples from the five rates and pitches with both 64 and 400 voices, the largest difference
-was 0.00000453. A separate comparison of 2,079,104 stereo samples of noise through the resampler
-gave a largest difference of 0.000000537 with `-o` and zero in the default build.
+The two tables for 44,100 and 48,000 Hz share 32,032 bytes across all sounds. The compiler builds
+them once. For 64 mono and stereo sounds the first block took 0.39 and 0.52 ms going up and
+0.43 and 0.58 ms going down. With the same vector code and interpolation instead, these four cases
+took 1.59 to 2.04 times as long. raylib converts the file when it loads and uses a simpler filter for pitch.
 
-The half-rate case lands on a sample or halfway between two samples. Other rates often need different
-weights on the two sides. raylib converts the file when it loads and uses a simpler filter for pitch.
+Compare all 36 blocks with the earlier build. Across the ten cases at other rates or pitches with
+64 sounds and the case with 400, the largest difference in 405,504 samples was 0.00000394.
+Across 3,118,656 mono and stereo samples of noise the default build matched exactly. With `-o`,
+the largest change was 0.000000537 outside the two tables and 0.00002456 with them.
+
+For the table check, start a 32-bit unsigned integer at 1. For each sample multiply by 1664525,
+add 1013904223 and keep the low 32 bits. Divide the top 24 bits by 8388608 and subtract 1.
+Convert 14,000 frames each way between 44,100 and 48,000 Hz in mono and stereo.
+For each of the 84,306 output samples, sum the input in double precision with the 24-crossing
+sinc filter and a Kaiser window of shape 8. Evaluate each weight at its true distance, widening
+the filter by 48,000 / 44,100 and dividing the weights by that factor when going down.
+The largest error fell from 0.00002441 to 0.000000423. The worst root mean square error fell from
+0.00000339 to 0.000000084 going up and from 0.00000554 to 0.000000082 going down.
 
 ### Before the stereo filter optimization
 

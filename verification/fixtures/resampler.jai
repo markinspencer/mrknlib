@@ -71,7 +71,7 @@ check_copies :: () {
 }
 
 check_pieces :: () {
-    for channels: 1..3 for rates: Rates.[.{1, 5}, .{44100, 48000}, .{10001, 10000}, .{37, 10}, .{40, 1}] {
+    for channels: 1..3 for rates: Rates.[.{1, 5}, .{44100, 48000}, .{48000, 44100}, .{10001, 10000}, .{37, 10}, .{40, 1}] {
         FRAMES :: 6001;
         input := noise(FRAMES * channels);
         whole := converted(input, channels, rates, FRAMES, 40000);
@@ -255,6 +255,22 @@ check_changing_rates :: () {
         require(!settled || abs(output[0] - expected) < MOST_DIFFERENCE, "a step of % gives % instead of % at frame %", step, output[0], expected, it);
         first += taken;
         position += step;
+    }
+    for rates: Rates.[.{44100, 48000}, .{48000, 44100}] {
+        resampler.restart(*state);
+        require(resampler.set_rates(*state, xx (rates.input + 1), xx rates.output), "cannot start just above %", rates);
+        lead: [200] float32;
+        taken, given := convert(*state, input, lead, false);
+        require(given == lead.count, "cannot play the lead at %", rates);
+        require(resampler.set_rates(*state, xx rates.input, xx rates.output), "cannot switch to %", rates);
+        tail: [480] float32;
+        _, given = convert(*state, array_view(input, taken), tail, false);
+        require(given == tail.count, "cannot play the tail at %", rates);
+        for tail {
+            frame := cast(float64) ((lead.count + it_index) * rates.input + lead.count) / rates.output;
+            expected := VOLUME * sin(TAU * CYCLES_PER_FRAME * frame);
+            require(abs(it - expected) < MOST_DIFFERENCE, "switching to % moves the tone at frame %", rates, it_index);
+        }
     }
     print("Changing rates\n");
 }

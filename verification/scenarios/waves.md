@@ -85,6 +85,7 @@ those above the limit come back as false tones.
 | Tones from 1.1 times the limit | Silence within the same tolerance |
 | Tones with 8.01, 16, 32, 100 and 1000 input frames for each output frame | The same tone up to a 140th of the input rate below the limit, silence from a 140th above it, and a constant level at any ratio. The same tolerance. |
 | Rates that change with every frame, with 0.5 to 3 input frames for each output frame | The tone at the position that follows from all changes |
+| After 200 frames, change the input from 44,101 to 44,100 Hz at 48,000 Hz output, or from 48,001 to 48,000 Hz at 44,100 Hz output | The next 480 samples follow the tone from its fractional position. |
 | 480 frames at 16,000 Hz: 958 frames at 48,000 Hz, 320 at 32,000 Hz, the rest at 48,000 Hz | 1280 frames in all |
 | 1 to 5 frames, given at one rate, at a second and again at the first, for all pairs of four usual rates | The number of frames that whole-number arithmetic gives |
 | The same between 384,000 and 383,999 Hz, with the last frame as close to the end as these rates allow | That frame is there |
@@ -93,9 +94,11 @@ those above the limit come back as false tones.
 | A restart in the middle of a sound | The first sample of the new input, exactly |
 | Any request for memory while it runs | None |
 
-The tolerance leaves room for the filter, which has 256 places between two samples and 24
-samples on each side. Above 8 input frames for each output frame, it has 64 places for each
-output frame.
+The filter starts with 256 places between samples and 24 samples on each side. Above 8 input
+frames for each output frame, it has 64 places for each output frame. With `-o`, the streaming
+resampler uses [exact weights](audio-streams.md#speed) at the 160 positions from 44,100 to
+48,000 Hz and the 147 positions in reverse. A rate change can leave the sound between those
+positions. Then it keeps its place and uses the usual interpolation.
 
 A new output rate can put the place between two of its steps, where it must be rounded. Then a
 place within 2^-20 of a step counts as that step. Rounding moves it by at most 2^-51 times the

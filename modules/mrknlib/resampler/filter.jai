@@ -34,24 +34,18 @@ count_weights :: (width: float64, most_reach: s64) -> s64 {
 }
 
 filter_frame :: (frames: Frames, frame: s64, fraction: float64, filter: Filter, target: *float32) {
+    #if VECTORIZE {
+        if frames.channels == 1 return vector_frame(frames, frame, fraction, filter, target, 1);
+        if frames.channels == 2 return vector_frame(frames, frame, fraction, filter, target, 2);
+    }
+    scalar_frame(frames, frame, fraction, filter, target);
+}
+
+#scope_module
+
+scalar_frame :: (frames: Frames, frame: s64, fraction: float64, filter: Filter, target: *float32) {
     place := fraction * filter.places;
     row := min(cast(s64) place, filter.places - 1);
-    #if VECTORIZE {
-        if frames.channels == 2 && frame + 1 >= filter.reach && frames.count - frame - 1 >= filter.reach {
-            center := frames.samples + frame * 2;
-            if fraction == 0 && filter.rows == ROWS_OF_WIDTH_ONE.data {
-                target[0] = center[0];
-                target[1] = center[1];
-                return;
-            }
-            part := cast(float32) (place - row);
-            if filter.reach % LANES == 0 && part == 0 stereo_frame(center, filter, row, 0, target, .ON_ROW);
-            else if filter.reach % LANES == 0 && fraction == 0.5 stereo_frame(center, filter, row, part, target, .MIDPOINT);
-            else stereo_frame(center, filter, row, part, target, .BETWEEN_ROWS);
-            return;
-        }
-    }
-
     before := Side.{
         nearest = frames.samples + frame * frames.channels,
         stride = -frames.channels,
@@ -86,19 +80,93 @@ filter_frame :: (frames: Frames, frame: s64, fraction: float64, filter: Filter, 
     }
 }
 
-#scope_module
-
 CROSSINGS :: 24;
 PLACES :: 256;
 
+VECTORIZE :: #run Compiler.get_build_options().optimization_level == .RELEASE;
+
+RATE_UNIT :: 300;
+STEPS_44100 :: 44100 / RATE_UNIT;
+STEPS_48000 :: 48000 / RATE_UNIT;
+DOWN_REACH :: (CROSSINGS * STEPS_48000 + STEPS_44100 - 1) / STEPS_44100;
+DOWN_STRIDE :: (DOWN_REACH + LANES - 1) / LANES * LANES;
+
+exact_filter :: (input, output, part: float64) -> Filter {
+    #if VECTORIZE {
+        if input == 44100 && output == 48000 && on_row(part) return .{UP.data, STEPS_48000, CROSSINGS};
+        if input == 48000 && output == 44100 && on_row(part) return .{DOWN.data, STEPS_44100, DOWN_STRIDE};
+    }
+    return .{};
+}
+
+exact_step :: (filter: Filter) -> s64 {
+    #if VECTORIZE {
+        if filter.rows == UP.data return STEPS_44100;
+        if filter.rows == DOWN.data return STEPS_48000;
+    }
+    return 0;
+}
+
+vector_frame :: (frames: Frames, frame: s64, fraction: float64, filter: Filter, target: *float32, $channels: s64) {
+    if frame + 1 < filter.reach || frames.count - frame - 1 < filter.reach {
+        scalar_frame(frames, frame, fraction, filter, target);
+        return;
+    }
+    center := frames.samples + frame * channels;
+    if fraction == 0 && filter.rows == ROWS_OF_WIDTH_ONE.data {
+        target[0] = center[0];
+        #if channels == 2 target[1] = center[1];
+        return;
+    }
+    place := fraction * filter.places;
+    row := min(cast(s64) place, filter.places - 1);
+    part := cast(float32) (place - row);
+    if filter.reach % LANES == 0 && part == 0 sum_frame(center, filter, row, 0, target, channels, .ON_ROW);
+    else if filter.reach % LANES == 0 && fraction == 0.5 sum_frame(center, filter, row, part, target, channels, .MIDPOINT);
+    else sum_frame(center, filter, row, part, target, channels, .BETWEEN_ROWS);
+}
+
+exact_frames :: (resampler: *Resampler, target: *float32, ready: s64, wanted: s64, step: s64, $channels: s64) -> s64 {
+    using resampler;
+    row := cast(s64) (part / RATE_UNIT);
+    count := 0;
+    while count < wanted && frame < ready {
+        if frame + 1 >= filter.reach && kept.count - frame - 1 >= filter.reach {
+            sum_frame(kept.samples + frame * channels, filter, row, 0, target, channels, .ON_ROW);
+        } else scalar_frame(kept, frame, cast(float64) row / filter.places, filter, target);
+        target += channels;
+        count += 1;
+        row += step;
+        while row >= filter.places {
+            row -= filter.places;
+            frame += 1;
+        }
+    }
+    part = cast(float64) (row * RATE_UNIT);
+    return count;
+}
+
 #scope_file
+
+UP :: #run exact_rows(STEPS_48000, CROSSINGS);
+DOWN :: #run exact_rows(STEPS_44100, DOWN_STRIDE);
+
+on_row :: (part: float64) -> bool {
+    return part == cast(s64) (part / RATE_UNIT) * RATE_UNIT;
+}
+
+exact_rows :: ($places: s64, $reach: s64) -> [(places + 1) * reach] float32 {
+    rows: [(places + 1) * reach] float32;
+    for row: 0..places for 0..reach - 1 {
+        rows[row * reach + it] = cast(float32) (filter_at(row + it * places, STEPS_48000) * places / STEPS_48000);
+    }
+    return rows;
+}
 
 #import "Basic";
 #import "Math";
 Compiler :: #import "Compiler";
 SIMD :: #import "Extensions/SIMD";
-
-VECTORIZE :: #run Compiler.get_build_options().optimization_level == .RELEASE;
 
 LANES :: 4;
 PLACES_OF_SHORT_ROWS :: 64;
@@ -163,7 +231,7 @@ read_window :: inline (x: float64) -> float32 #no_abc {
 
 Phase :: enum { ON_ROW; MIDPOINT; BETWEEN_ROWS; }
 
-stereo_frame :: (center: *float32, filter: Filter, row: s64, part: float32, target: *float32, $phase: Phase) #no_abc {
+sum_frame :: (center: *float32, filter: Filter, row: s64, part: float32, target: *float32, $channels: s64, $phase: Phase) #no_abc {
     using SIMD;
     reach := filter.reach;
     before := filter.rows + row * reach;
@@ -171,8 +239,8 @@ stereo_frame :: (center: *float32, filter: Filter, row: s64, part: float32, targ
     past_near, past_far, future_near, future_far: f32x4;
     for 0..reach / LANES - 1 {
         i := it * LANES;
-        past := center - i * 2;
-        future := center + i * 2 + 2;
+        past := center - i * channels;
+        future := center + (i + 1) * channels;
         past_weights := load(f32x4, before + i);
         #if phase != .ON_ROW {
             past_weights = past_weights + (load(f32x4, before + reach + i) - past_weights) * part;
@@ -182,21 +250,31 @@ stereo_frame :: (center: *float32, filter: Filter, row: s64, part: float32, targ
             future_weights = load(f32x4, after + i);
             #if phase == .BETWEEN_ROWS future_weights = future_weights + (load(f32x4, after - reach + i) - future_weights) * part;
         }
-        past_near = past_near + load(f32x4, past - 2) * shuffle(past_weights, .[1, 1, 0, 0]);
-        past_far = past_far + load(f32x4, past - 6) * shuffle(past_weights, .[3, 3, 2, 2]);
-        future_near = future_near + load(f32x4, future) * shuffle(future_weights, .[0, 0, 1, 1]);
-        future_far = future_far + load(f32x4, future + 4) * shuffle(future_weights, .[2, 2, 3, 3]);
+        #if channels == 1 {
+            past_near = past_near + load(f32x4, past - 3) * shuffle(past_weights, .[3, 2, 1, 0]);
+            future_near = future_near + load(f32x4, future) * future_weights;
+        } else {
+            past_near = past_near + load(f32x4, past - 2) * shuffle(past_weights, .[1, 1, 0, 0]);
+            past_far = past_far + load(f32x4, past - 6) * shuffle(past_weights, .[3, 3, 2, 2]);
+            future_near = future_near + load(f32x4, future) * shuffle(future_weights, .[0, 0, 1, 1]);
+            future_far = future_far + load(f32x4, future + 4) * shuffle(future_weights, .[2, 2, 3, 3]);
+        }
     }
     sum := (past_near + past_far) + (future_near + future_far);
     left, right := sum[0] + sum[2], sum[1] + sum[3];
     #if phase == .BETWEEN_ROWS for reach - (reach % LANES)..reach - 1 {
         a := before[it] + (before[it + reach] - before[it]) * part;
         b := after[it] + (after[it - reach] - after[it]) * part;
-        left += center[-2 * it] * a + center[2 * it + 2] * b;
-        right += center[-2 * it + 1] * a + center[2 * it + 3] * b;
+        past := center - it * channels;
+        future := center + (it + 1) * channels;
+        left += past[0] * a + future[0] * b;
+        #if channels == 2 right += past[1] * a + future[1] * b;
     }
-    target[0] = left;
-    target[1] = right;
+    #if channels == 1 target[0] = left + right;
+    else {
+        target[0] = left;
+        target[1] = right;
+    }
 }
 
 add_side :: (sums: *[$CHANNELS] float32, side: Side, channel: s64) #no_abc {
@@ -249,11 +327,11 @@ make_rows_of_width_one :: () -> [(PLACES + 1) * CROSSINGS] float32 {
     return rows;
 }
 
-filter_at :: (place: s64) -> float64 {
+filter_at :: (place: s64, places := PLACES) -> float64 {
     if !place return 1;
-    if place % PLACES == 0 || place > CROSSINGS * PLACES return 0;
-    angle := PI * place / PLACES;
-    return sin(angle) / angle * window(cast(float64) place / (CROSSINGS * PLACES));
+    if place % places == 0 || place > CROSSINGS * places return 0;
+    angle := PI * place / places;
+    return sin(angle) / angle * window(cast(float64) place / (CROSSINGS * places));
 }
 
 window :: (x: float64) -> float64 {

@@ -300,22 +300,28 @@ also helps.
 
 ## How many sounds can play
 
-At 44,100 Hz the mixer has 11.61 ms to deliver 512 frames. These are the
-[measured times](../../verification/scenarios/audio-streams.md#speed) in milliseconds for a block
-of stereo sounds on one processor core. Leave room for other work and for slower blocks.
+At 44,100 Hz the mixer has 11.61 ms to deliver 512 frames. At 48,000 Hz it has 10.67 ms.
+These [times](../../verification/scenarios/audio-streams.md#speed) are milliseconds per block on one
+processor core during playback. Leave room for slower blocks, especially when many sounds start at once.
 
-| Sounds | File rate | Pitch | With `-o` | Without `-o` | raylib 6.2 |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 64 | 44,100 Hz | 1 | 0.035 | 0.32 | 0.24 |
-| 64 | 22,050 Hz | 1 | 0.37 | 7.56 | 0.24 |
-| 64 | 40,000 Hz | 1 | 0.80 | 7.72 | 0.24 |
-| 64 | 48,000 Hz | 1 | 1.07 | 8.72 | 0.24 |
-| 64 | 44,100 Hz | 1.5 | 0.80 | 10.20 | 0.58 |
-| 400 | 44,100 Hz | 1.5 | 5.15 | 63.95 | 3.66 |
+| Sounds | File Hz | Output Hz | Pitch | With `-o` | Without `-o` | raylib 6.2 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 stereo | 44,100 | 44,100 | 1 | 0.034 | 0.30 | 0.238 |
+| 64 mono | 22,050 | 44,100 | 1 | 0.260 | 6.58 | 0.240 |
+| 64 stereo | 22,050 | 44,100 | 1 | 0.366 | 7.33 | 0.239 |
+| 64 mono | 44,100 | 48,000 | 1 | 0.349 | 6.61 | 0.239 |
+| 64 stereo | 44,100 | 48,000 | 1 | 0.449 | 7.45 | 0.239 |
+| 64 mono | 48,000 | 44,100 | 1 | 0.395 | 7.35 | 0.239 |
+| 64 stereo | 48,000 | 44,100 | 1 | 0.515 | 8.35 | 0.240 |
+| 64 mono | 40,000 | 44,100 | 1 | 0.653 | 6.60 | 0.238 |
+| 64 stereo | 40,000 | 44,100 | 1 | 0.730 | 7.43 | 0.239 |
+| 64 mono | 44,100 | 44,100 | 1.5 | 0.545 | 8.38 | 0.581 |
+| 64 stereo | 44,100 | 44,100 | 1.5 | 0.813 | 9.66 | 0.579 |
+| 400 stereo | 44,100 | 44,100 | 1.5 | 5.239 | 60.68 | 3.637 |
 
 At pitch 1, a sound that matches the output rate needs no filter. At half the rate, every other
-frame already has the right sample. With `-o` the mixer can copy it and use the same weights
-on both sides of the frame in between. Other rates often need more work.
+frame already has the right sample. With `-o`, the mixer also knows the weights for every position
+it visits between 44,100 and 48,000 Hz in either direction. Other rates can take longer.
 raylib changes the rate of a file once, while it loads.
 
 If your program without `-o` plays dozens of sounds, save them with 48000 Hz or

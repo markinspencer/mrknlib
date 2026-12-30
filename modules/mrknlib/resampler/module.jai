@@ -31,15 +31,15 @@ open :: (channels: s64, input_rate: float64 = 1, output_rate: float64 = 1) -> Re
 set_rates :: (resampler: *Resampler, input_rate: float64, output_rate: float64) -> ok: bool {
     if !can_convert(input_rate, output_rate) return false;
     if input_rate == resampler.input_rate && output_rate == resampler.output_rate return true;
-    if !set_width(resampler, max(input_rate / output_rate, 1)) return false;
+    part := resampler.part;
     if output_rate != resampler.output_rate && resampler.output_rate {
-        part := near_whole_step(resampler.part * output_rate / resampler.output_rate);
-        if part >= output_rate {
-            part = 0;
-            resampler.frame += 1;
-        }
-        resampler.part = part;
+        part = near_whole_step(part * output_rate / resampler.output_rate);
     }
+    carry := part >= output_rate;
+    if carry part = 0;
+    if !set_filter(resampler, input_rate, output_rate, part) return false;
+    if carry resampler.frame += 1;
+    resampler.part = part;
     resampler.input_rate = input_rate;
     resampler.output_rate = output_rate;
     return true;
@@ -55,11 +55,12 @@ convert :: (resampler: *Resampler, input: [] float32, output: [] float32, input_
     using resampler;
     offered, wanted := input.count / kept.channels, output.count / kept.channels;
     step := input_rate / output_rate;
-    whole_step, part_step := split_step(input_rate, output_rate);
+    row_step := exact_step(filter);
+    lookahead := ifx row_step == STEPS_48000 then DOWN_REACH else filter.reach;
     taken, given := 0, 0;
     while given < wanted {
         copies := input_rate == output_rate && part == 0;
-        ready := ifx copies then kept.count else kept.count - filter.reach;
+        ready := ifx copies then kept.count else kept.count - lookahead;
         if frame >= ready {
             if taken < offered {
                 missing_for_all := ceil((frame + 1 - ready) + (wanted - given - 1) * step);
@@ -77,18 +78,11 @@ convert :: (resampler: *Resampler, input: [] float32, output: [] float32, input_
             given += count;
             continue;
         }
-        while given < wanted && frame < ready {
-            filter_frame(kept, frame, part / output_rate, filter, target);
-            frame += whole_step;
-            if part >= output_rate - part_step {
-                frame += 1;
-                part -= output_rate - part_step;
-            } else {
-                part += part_step;
-            }
-            given += 1;
-            target += kept.channels;
-        }
+        #if VECTORIZE {
+            if kept.channels == 1 given += filter_frames(resampler, target, ready, wanted - given, row_step, 1);
+            else if kept.channels == 2 given += filter_frames(resampler, target, ready, wanted - given, row_step, 2);
+            else given += filter_frames(resampler, target, ready, wanted - given, 0, 0);
+        } else given += filter_frames(resampler, target, ready, wanted - given, 0, 0);
     }
     return taken, given;
 }
@@ -103,6 +97,25 @@ close :: (resampler: *Resampler) {
 
 #import "Basic";
 #import "Math";
+
+filter_frames :: (resampler: *Resampler, target: *float32, ready: s64, wanted: s64, row_step: s64, $channels: s64) -> s64 {
+    #if channels if row_step return exact_frames(resampler, target, ready, wanted, row_step, channels);
+    using resampler;
+    whole_step, part_step := split_step(input_rate, output_rate);
+    count := 0;
+    while count < wanted && frame < ready {
+        #if channels vector_frame(kept, frame, part / output_rate, filter, target, channels);
+        else scalar_frame(kept, frame, part / output_rate, filter, target);
+        frame += whole_step;
+        if part >= output_rate - part_step {
+            frame += 1;
+            part -= output_rate - part_step;
+        } else part += part_step;
+        count += 1;
+        target += kept.channels;
+    }
+    return count;
+}
 
 MOST_STEP :: 2147483648.0;
 SAME_STEP :: 1.0 / (1 << 20);
@@ -120,12 +133,20 @@ near_whole_step :: (part: float64) -> float64 {
     return ifx abs(part - whole) < SAME_STEP then whole else part;
 }
 
-set_width :: (resampler: *Resampler, width: float64) -> ok: bool {
-    if width == resampler.width return true;
-    if width > 1 && !resampler.rows {
+set_filter :: (resampler: *Resampler, input_rate, output_rate, part: float64) -> ok: bool {
+    width := max(input_rate / output_rate, 1);
+    exact := exact_filter(input_rate, output_rate, part);
+    opening := !resampler.output_rate;
+    if width > 1 && !resampler.rows && (opening || !exact.rows) {
         resampler.rows = alloc(MOST_WEIGHTS * size_of(float32),, allocator = resampler.allocator);
         if !resampler.rows return false;
     }
+    if exact.rows {
+        resampler.filter = exact;
+        resampler.width = 0;
+        return true;
+    }
+    if width == resampler.width return true;
     resampler.width = width;
     if width > WIDTH_OF_MOST_REACH resampler.filter = make_short_rows(width, MOST_REACH, resampler.rows);
     else resampler.filter = make_rows(width, MOST_REACH, resampler.rows);
