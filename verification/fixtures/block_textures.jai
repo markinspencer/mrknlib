@@ -350,10 +350,10 @@ memory_of_textures :: (image: Image) -> s64, known: bool {
     before, known := used_video_memory();
     textures: [COUNT] Texture2D;
     for * textures it.* = texture_from(image);
-    after := used_video_memory();
+    after, still_known := used_video_memory();
     for textures unload_texture(it);
     for 1..3 show_nothing_new();
-    return (after - before) / COUNT, known;
+    return (after - before) / COUNT, known && still_known;
 }
 
 check_memory :: () {
@@ -367,7 +367,8 @@ check_memory :: () {
         print("The memory of this graphics card is unknown\n");
         return;
     }
-    unpacked_bytes := memory_of_textures(unpacked);
+    unpacked_bytes:, known = memory_of_textures(unpacked);
+    check(known, "the memory of this graphics card became unknown");
     print("A texture of % by % pixels uses % bytes as DXT1 (% in its blocks) and % bytes unpacked\n",
           EDGE, EDGE, compressed_bytes, blocks.data.count, unpacked_bytes);
     check(abs(compressed_bytes - blocks.data.count) <= blocks.data.count / 20, "the texture takes another amount of memory than its blocks");
