@@ -1,6 +1,7 @@
 # Compare game workloads with raylib 6.2
 
 Run this check for the [R8 speed comparison](../../brain/Plans/Release-5-8.md#speed-beside-raylib).
+The [results](../../brain/Plans/Speed.md) name the causes of slower scenes.
 Use the same Windows desktop, GPU and driver for all three programs.
 Leave the window visible. Stop other GPU work before collecting release numbers.
 
@@ -117,8 +118,8 @@ It excludes build tools, system libraries and the offline program.
 ## Read the comparisons
 
 The main thread and process CPU rows explain frame time and never name a winner, with or
-without game work. On Vulkan the probes change the compiled renderer, so both CPU readings
-are about 20% too low in `sprites-20000` and `target-20000`.
+without game work. The probes change the compiled renderer. In `shapes-30000` on Direct3D 12
+both CPU readings were 30 to 52% above the frame time of the plain program.
 
 NVIDIA's OpenGL driver on the test PC used a second thread even without game work.
 Overlapping the game work with that thread made raylib faster than both mrknlib renderers
@@ -130,11 +131,11 @@ launches where mean process CPU time did not exceed mean frame time in the same 
 This suggests one active thread. The plain launch may use a different mode.
 
 **No frame-time winner for `shapes-30000`.** The compiler's placement of mrknlib code changes frame
-time on both renderers. Adding 0, 1, 3, 7 and 20 unused print calls gave Direct3D 12 medians
-of 2.76, 1.63, 1.47, 1.80 and 1.63 ms respectively. Raylib took 1.92 to 1.98 ms.
-With game work on Vulkan, the plain and instrumented programs took 2.56 and 3.55 ms in
-one trial. This is why both passes use the plain program for frame time. Repeating one build
-misses this variation. The GPU rows still use the usual comparison rule.
+time on both renderers. Twenty builds with 0 to 33 unused print calls gave medians of
+1.23 to 1.89 ms on Direct3D 12 and 1.19 to 1.48 ms on Vulkan. Raylib took 1.92 to 2.00 ms.
+On Direct3D 12 the plain and instrumented programs took 1.34 and 2.00 ms. This is why both
+passes use the plain program for frame time. Repeating one build misses this variation.
+The GPU rows still use the usual comparison rule.
 
 ## Check the GPU measurement
 
@@ -206,6 +207,7 @@ programs. Delete only its `.start` files under `plain/` for `frame ms` or `plain
 `game frame ms`. For other measurements, save the full log and remove its matching start file
 (`gpu.start`, `startup.start`, `offline.start` or raylib's `extra.start` for JPEG and FLAC).
 Run the same command once with `--resume`. Record `no winner` if the row still says `repeat`.
+Keep the first values of all rows that did not say `repeat` before.
 
 Investigate a slower result with a separate profile or controlled experiment before attributing
 a cause. Preserve the evidence and remove the disposable build directory.

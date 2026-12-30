@@ -102,7 +102,7 @@ def comparisons(key, metric, runs, results):
     if metric.endswith(("main thread ms", "process CPU ms")):
         return ["explains frame ms"] * 2
     if key == "shapes-30000" and metric in ("frame ms", "game frame ms"):
-        return ["no winner - code layout varies (1.47 to 2.76 ms on D3D12)"] * 2
+        return ["no winner - code layout varies"] * 2
     if any(high * 4 > low * 5 for _, low, high in results.values()):
         return ["repeat"] * 2
 
